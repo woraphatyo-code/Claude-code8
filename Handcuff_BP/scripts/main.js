@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v6";
+const VERSION = "v7";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -10,11 +10,18 @@ const CFG = {
   MOVE_TOLERANCE: 0.15,  // เป้าหมายขยับเกินนี้ = หลุด
   ALERT_CAPTOR: true,    // แจ้งเตือนผู้จับเมื่อมีคนกำลังงัดกุญแจ
   ALERT_RANGE: 12,       // ระยะที่ผู้จับได้ยิน/ได้รับแจ้ง
+  // เลือดกุญแจมือ 100% — คนอื่นพัง 10 ครั้ง / ตัวเองพัง 20 ครั้ง / ซ่อม 10 ครั้ง
+  HIT_OTHER: 10,         // คนอื่นพัง: ลด % ต่อครั้งที่ผ่าน
+  HIT_SELF: 5,           // พังเอง: ลด % ต่อครั้งที่ผ่าน (ครึ่งหนึ่งของคนอื่น)
+  REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
+  COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
+  COST_MISS: 1,          // ... และต่อการพลาด (ของทนสูงสุด 30)
 };
 const CUFF_ID = "cuff:handcuffs";
 const KEY_ID = "cuff:handcuff_key";
 const PICK_ID = "cuff:lockpick";
-const WRENCH_ID = "cuff:tension_wrench";
+const WRENCH_ID = "cuff:tension_wrench"; // ประแจซ่อมกุญแจมือ (คง id เดิมไว้เพื่อให้ของเก่าในโลกไม่หาย)
+const TAG_MARK = "§8[§aกุญแจ§8]";
 const KEY_LORE = "§8id:";
 const PROP = "cuff:captives";
 
@@ -31,8 +38,11 @@ let DEBUG = false;
 
 /** captorId -> { targetId, targetName, ticks, x, y, z, broken } */
 const arrests = new Map();
-/** captiveId -> เซสชันงัดกุญแจ (ดู pickLogic.js) */
-const picks = new Map();
+/** targetId -> เซสชันพัง/ซ่อม { mode: break|repair|self, workerId, targetId, ...สถานะมินิเกม } */
+const works = new Map();
+/** workerId -> targetId (คนที่กำลังพัง/ซ่อมอยู่) */
+const workerOf = new Map();
+const lastClick = new Map();
 /** targetId -> { captorId, captorName, name, animReady } */
 const captives = new Map();
 
@@ -157,10 +167,11 @@ function save() {
 function load() {
   try {
     const raw = world.getDynamicProperty(PROP);
-    if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) captives.set(k, v);
+    if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) { if (typeof v.hp !== "number") v.hp = 100; captives.set(k, v); }
   } catch {}
 }
 system.run(load);
+system.runTimeout(() => { for (const id of captives.keys()) updateTag(id); }, 60);
 
 // ===================== เริ่ม / ยกเลิก / จบการจับ =====================
 function startArrest(captor, target) {
@@ -192,8 +203,9 @@ function cancelArrest(captorId, reason) {
 function capture(captor, target) {
   arrests.delete(captor.id);
   const now = system.currentTick;
-  captives.set(target.id, { captorId: captor.id, captorName: captor.name, name: target.name, animReady: now + 30 });
+  captives.set(target.id, { captorId: captor.id, captorName: captor.name, name: target.name, animReady: now + 30, hp: 100, tag: baseTag(target) });
   save();
+  updateTag(target.id);
 
   // ตำรวจทำท่าใส่กุญแจมือ -> คนถูกจับเอามือไขว้ไปข้างหลัง -> ค้างท่า
   animPolice(captor);
@@ -236,10 +248,10 @@ function release(targetId, releaser, escaped = false) {
   const c = captives.get(targetId);
   if (!c) return;
   captives.delete(targetId);
-  picks.delete(targetId);
+  endWork(targetId);
   save();
   const sndTarget = getPlayer(targetId);
-  if (sndTarget) releaseSounds(sndTarget, releaser, escaped);
+  if (sndTarget) { releaseSounds(sndTarget, releaser, escaped); restoreTag(sndTarget, c); }
 
   const holders = world.getAllPlayers().filter((p) => hasKey(p, targetId));
   removeAllKeys(targetId);
@@ -263,106 +275,212 @@ function release(targetId, releaser, escaped = false) {
   if (releaser) say(releaser, `§aคุณได้ปล่อยผู้เล่น ${c.name} แล้ว`);
 }
 
-// ===================== ระบบแหกกุญแจ (เหล็กงัด + เหล็กแงะ) =====================
-function findItem(p, typeId) {
-  for (const sl of slotsOf(p)) if (sl.item.typeId === typeId) return sl;
-  return undefined;
+// ===================== ระบบพัง / ซ่อมกุญแจมือ =====================
+// เลือดกุญแจมือ (hp 0-100) แสดงเป็นหลอดเขียวเหนือหัวคนที่ถูกจับ (nameTag) และบน actionbar ของเจ้าตัว
+//   เหล็กงัด: คนอื่นพัง (ลด HIT_OTHER ต่อครั้ง) / พังเอง (ลด HIT_SELF ต่อครั้ง)
+//   ประแจ:    ซ่อม (เพิ่ม REPAIR_STEP ต่อครั้ง)
+// แต่ละ "ครั้ง" = ผ่านมินิเกมเข็ม 1 รอบ (คลิกขวาตอนเข็มอยู่ในช่องเขียว)
+const isTool = (item) => !!item && (item.typeId === PICK_ID || item.typeId === WRENCH_ID);
+const MODE_TOOL = { break: PICK_ID, self: PICK_ID, repair: WRENCH_ID };
+const MODE_LABEL = { break: "พังกุญแจ", self: "งัดกุญแจ", repair: "ซ่อมกุญแจ" };
+
+function cuffBar(hp, len = 10) {
+  const n = Math.ceil((Math.max(0, Math.min(100, hp)) / 100) * len);
+  return "§a" + "█".repeat(n) + "§8" + "█".repeat(len - n);
+}
+function baseTag(p) {
+  const raw = p.nameTag || p.name;
+  return raw.includes(TAG_MARK) ? p.name : raw.split("\n")[0];
+}
+function updateTag(id) {
+  const t = getPlayer(id), c = captives.get(id);
+  if (!t || !c) return;
+  try { t.nameTag = `${c.tag || c.name}\n${TAG_MARK} ${cuffBar(c.hp)} §f${Math.ceil(c.hp)}%`; } catch {}
+}
+function restoreTag(t, c) {
+  try { t.nameTag = (c && c.tag) || t.name; } catch {}
 }
 
-// ลด durability ของเหล็กงัดที่ถืออยู่ ถ้าหมดก็หัก
-function damagePick(p, amount) {
-  if (amount <= 0) return;
+// ลดความทนของเครื่องมือที่ถืออยู่ ถ้าหมดก็หัก (คืน true ถ้าหัก)
+function damageTool(p, typeId, amount) {
+  if (amount <= 0) return false;
   try {
     const slot = p.selectedSlotIndex;
     const inv = p.getComponent("minecraft:inventory").container;
     const item = inv.getItem(slot);
-    if (!item || item.typeId !== PICK_ID) return;
+    if (!item || item.typeId !== typeId) return false;
     const d = item.getComponent("minecraft:durability");
     if (d.damage + amount >= d.maxDurability) {
       inv.setItem(slot, undefined);
       run(p, "playsound random.break @a ~ ~ ~ 1 1");
-      say(p, "§cเหล็กงัดหักแล้ว!");
-      picks.delete(p.id);
-    } else {
-      d.damage += amount;
-      inv.setItem(slot, item);
+      say(p, "§cเครื่องมือหักแล้ว!");
+      return true;
     }
+    d.damage += amount;
+    inv.setItem(slot, item);
   } catch {}
+  return false;
 }
 
-function cancelPick(id, text) {
-  if (!picks.delete(id)) return;
-  const p = getPlayer(id);
-  if (p && text) actionbar(p, text);
+function endWork(targetId) {
+  const s = works.get(targetId);
+  if (!s) return undefined;
+  works.delete(targetId);
+  workerOf.delete(s.workerId);
+  return s;
 }
 
-// คลิกขณะถูกจับ: ถ้าถือเหล็กงัด = เริ่ม/ตั้งพิน, ถ้าไม่ใช่ = แจ้งว่าทำอะไรไม่ได้
-function captiveClick(p, item) {
-  if (!item || item.typeId !== PICK_ID) {
-    if (!picks.has(p.id)) actionbar(p, "§cคุณถูกกุญแจมือล็อกอยู่ — ลองงัดด้วยเหล็กงัดกุญแจ + เหล็กแงะ");
-    return;
+// ยกเลิกเซสชัน พร้อมแจ้งทั้งสองฝ่าย
+function cancelWork(targetId, reason) {
+  const s = endWork(targetId);
+  if (!s) return;
+  const w = getPlayer(s.workerId), t = getPlayer(targetId);
+  if (w) actionbar(w, `§cยกเลิก${MODE_LABEL[s.mode]}: ${reason}`);
+  if (t && s.mode !== "self") actionbar(t, `§aหยุด${MODE_LABEL[s.mode]}กุญแจมือคุณแล้ว`);
+}
+function dropWorksOf(playerId) {
+  for (const [tid, s] of [...works]) if (tid === playerId || s.workerId === playerId) endWork(tid);
+}
+
+function startWork(worker, target, mode) {
+  const c = captives.get(target.id);
+  if (!c) return;
+  if (works.has(target.id)) return actionbar(worker, "§cมีคนกำลังทำอะไรกับกุญแจมือคนนี้อยู่");
+  if (mode === "repair" && c.hp >= 100) return actionbar(worker, "§aกุญแจมือสภาพสมบูรณ์อยู่แล้ว");
+  const s = Pick.newSession(Math.random, mode === "self");
+  Object.assign(s, { mode, workerId: worker.id, targetId: target.id, started: system.currentTick, lastAlert: -999 });
+  works.set(target.id, s);
+  workerOf.set(worker.id, target.id);
+  run(worker, "playsound random.click @a ~ ~ ~ 0.8 0.6");
+  if (mode === "self") {
+    animPick(worker);
+    system.runTimeout(() => { const t = getPlayer(worker.id); if (t && captives.has(t.id)) animHold(t); }, 12);
+    try { worker.sendMessage("§eเริ่มงัดกุญแจมือ — คลิกขวาเมื่อเข็มอยู่ในช่องเขียว (ย่อตัว/Shift = ยกเลิก)"); } catch {}
+  } else {
+    const verb = mode === "repair" ? "ซ่อม" : "พัง";
+    try { worker.sendMessage(`§eเริ่ม${verb}กุญแจมือของ ${target.name} — คลิกขวาเมื่อเข็มอยู่ในช่องเขียว (ย่อตัว/Shift = ยกเลิก)`); } catch {}
+    try { target.sendMessage(`§e${worker.name} กำลัง${verb}กุญแจมือของคุณ! (คลิกขวาเพื่อยกเลิก)`); } catch {}
   }
-  if (!findItem(p, WRENCH_ID)) return actionbar(p, "§cต้องมีเหล็กแงะกุญแจ (Tension Wrench) ในกระเป๋าด้วย");
-  const now = system.currentTick;
-  let s = picks.get(p.id);
-  if (!s) {
-    s = Pick.newSession();
-    s.lastClick = now;
-    picks.set(p.id, s);
-    run(p, "playsound random.click @a ~ ~ ~ 0.8 0.6");
-    animPick(p);
-    system.runTimeout(() => { const t = getPlayer(p.id); if (t && captives.has(t.id)) animHold(t); }, 12);
-    return;
+}
+
+// ผ่าน/พลาด 1 ครั้ง
+function attempt(s, actor) {
+  const r = Pick.click(s, system.currentTick);
+  if (r.result === "locked") return;
+  const c = captives.get(s.targetId), target = getPlayer(s.targetId);
+  if (!c || !target) return endWork(s.targetId);
+  const l = target.location;
+  if (s.mode === "self") {
+    animPick(actor);
+    system.runTimeout(() => { const t = getPlayer(actor.id); if (t && captives.has(t.id)) animHold(t); }, 12);
+  } else {
+    animPolice(actor);
   }
-  const r = Pick.click(s, now);
-  if (r.result === "cooldown") return;
-  animPick(p);
-  system.runTimeout(() => { const t = getPlayer(p.id); if (t && captives.has(t.id)) animHold(t); }, 12);
-  const l = p.location;
   if (r.result === "hit") {
-    run(p, `playsound random.click @a ~ ~ ~ 1 ${(0.9 + r.pins * 0.25).toFixed(2)}`);
-    run(p, "camerashake add @s 0.1 0.15 positional");
-    try { p.dimension.spawnParticle("minecraft:crit_particle", { x: l.x, y: l.y + 1.0, z: l.z }); } catch {}
-  } else if (r.result === "miss") {
-    run(p, "playsound random.anvil_land @a ~ ~ ~ 0.4 1.9");
-    run(p, "playsound step.chain @a ~ ~ ~ 1 0.6");
-    try { p.dimension.spawnParticle("minecraft:basic_smoke_particle", { x: l.x, y: l.y + 1.0, z: l.z }); } catch {}
-    damagePick(p, r.damage);
-  } else if (r.result === "done") {
-    picks.delete(p.id);
-    damagePick(p, Pick.PICK.DONE_DAMAGE);
-    say(p, "§aแหกกุญแจมือสำเร็จ!");
-    release(p.id, undefined, true);
+    const delta = s.mode === "repair" ? CFG.REPAIR_STEP : s.mode === "self" ? -CFG.HIT_SELF : -CFG.HIT_OTHER;
+    c.hp = Math.max(0, Math.min(100, c.hp + delta));
+    save();
+    updateTag(target.id);
+    if (s.mode === "repair") {
+      run(actor, `playsound random.anvil_use @a ~ ~ ~ 0.4 ${(1.4 + c.hp / 200).toFixed(2)}`);
+      run(actor, "playsound random.click @a ~ ~ ~ 1 1.8");
+    } else {
+      run(target, `playsound random.click @a ~ ~ ~ 1 ${(0.8 + (100 - c.hp) / 150).toFixed(2)}`);
+      run(target, "playsound random.anvil_land @a ~ ~ ~ 0.3 1.6");
+      run(target, "camerashake add @s 0.12 0.15 positional");
+    }
+    try { target.dimension.spawnParticle(s.mode === "repair" ? "minecraft:villager_happy" : "minecraft:crit_particle", { x: l.x, y: l.y + 1.0, z: l.z }); } catch {}
+  } else {
+    run(actor, "playsound step.chain @a ~ ~ ~ 1 0.6");
+    run(actor, "playsound random.anvil_land @a ~ ~ ~ 0.3 1.9");
+    try { actor.dimension.spawnParticle("minecraft:basic_smoke_particle", { x: actor.location.x, y: actor.location.y + 1.0, z: actor.location.z }); } catch {}
   }
+  const broke = damageTool(actor, MODE_TOOL[s.mode], r.result === "hit" ? CFG.COST_HIT : CFG.COST_MISS);
+
+  if (c.hp <= 0) {
+    endWork(target.id);
+    if (s.mode !== "self") say(actor, `§aพังกุญแจมือของ ${target.name} แล้ว!`);
+    say(target, "§aกุญแจมือพังแล้ว!");
+    return release(target.id, undefined, true);
+  }
+  if (s.mode === "repair" && c.hp >= 100) {
+    endWork(target.id);
+    say(actor, `§aซ่อมกุญแจมือของ ${target.name} จนเต็มแล้ว`);
+    try { target.sendMessage("§aกุญแจมือของคุณถูกซ่อมจนเต็ม"); } catch {}
+    run(actor, "playsound random.orb @a ~ ~ ~ 1 1.2");
+    return;
+  }
+  if (broke) cancelWork(target.id, "เครื่องมือหัก");
 }
 
-function tickPicks() {
+// ตัวกลางจัดการ "คลิกขวา" ทุกทาง (คืน true = จัดการแล้ว ไม่ต้องทำต่อ)
+function handleClick(p, item, hint) {
+  const tool = isTool(item) ? item.typeId : undefined;
+  const isCap = captives.has(p.id);
+  if (!isCap && !tool && !workerOf.has(p.id)) return false;
   const now = system.currentTick;
-  for (const [id, s] of [...picks]) {
-    const p = getPlayer(id);
-    if (!p || !captives.has(id)) { picks.delete(id); continue; }
-    const held = mainHand(p);
-    if (!held || held.typeId !== PICK_ID) { cancelPick(id, "§cหยุดงัดกุญแจ"); continue; }
+  if (now - (lastClick.get(p.id) ?? -99) < 3) return true; // อีเวนต์เดียวกันที่เด้งมาหลายทาง
+  lastClick.set(p.id, now);
+
+  if (isCap) {
+    const s = works.get(p.id);
+    if (s && s.workerId !== p.id) { cancelWork(p.id, "ผู้ถูกจับยกเลิก"); return true; }
+    if (s) { if (tool === PICK_ID) attempt(s, p); return true; }
+    if (tool === PICK_ID) startWork(p, p, "self");
+    else if (tool === WRENCH_ID) actionbar(p, "§cประแจใช้ซ่อมกุญแจมือของคนอื่นเท่านั้น");
+    else actionbar(p, "§cคุณถูกกุญแจมือล็อกอยู่ — ถือเหล็กงัดกุญแจแล้วคลิกขวาเพื่อแหก");
+    return true;
+  }
+
+  const mine = workerOf.has(p.id) ? works.get(workerOf.get(p.id)) : undefined;
+  if (mine) {
+    if (tool === MODE_TOOL[mine.mode]) attempt(mine, p);
+    return true;
+  }
+  if (!tool) return false;
+  const target = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
+  if (!target) actionbar(p, "§cเล็งไปที่ผู้เล่นที่ถูกจับก่อนแล้วคลิกขวา");
+  else if (!captives.has(target.id)) actionbar(p, `§c${target.name} ไม่ได้ถูกจับอยู่`);
+  else startWork(p, target, tool === PICK_ID ? "break" : "repair");
+  return true;
+}
+
+function tickWorks() {
+  const now = system.currentTick;
+  for (const [tid, s] of [...works]) {
+    const t = getPlayer(tid), w = getPlayer(s.workerId), c = captives.get(tid);
+    if (!t || !w || !c) { endWork(tid); continue; }
+    const held = mainHand(w);
+    if (!held || held.typeId !== MODE_TOOL[s.mode]) { cancelWork(tid, "เก็บอุปกรณ์"); continue; }
+    if (w.isSneaking && now - s.started > 6) { cancelWork(tid, "ยกเลิกเอง"); continue; }
+    if (s.mode !== "self" && (w.dimension.id !== t.dimension.id || dist(w.location, t.location) > CFG.REACH + 2)) {
+      cancelWork(tid, "อยู่ไกลเกินไป"); continue;
+    }
     Pick.step(s);
-    if (now % 2 === 0) actionbar(p, Pick.render(s));
-    // เสียงเหล็กขูดเบาๆ ระหว่างงัด + แจ้งเตือนผู้จับ
-    if (now % 15 === 0) run(p, "playsound random.click @a ~ ~ ~ 0.25 0.5");
-    if (CFG.ALERT_CAPTOR && now - s.lastAlert >= 40) {
+    // คนถูกทำ: เดินช้ามาก (ตีไม่ได้อยู่แล้วจาก weakness)
+    if (s.mode !== "self" && now % 5 === 0) {
+      try { t.addEffect("slowness", 12, { amplifier: 5, showParticles: false }); } catch {}
+    }
+    if (now % 2 === 0) {
+      actionbar(w, `§7${MODE_LABEL[s.mode]} §8[${Pick.render(s)}§8] §e×${s.streak} §7| กุญแจ §f${Math.ceil(c.hp)}% §8(Shift=ยกเลิก)`);
+    }
+    if (s.mode === "self" && now % 15 === 0) run(w, "playsound random.click @a ~ ~ ~ 0.25 0.5");
+    // แจ้งผู้จับ เมื่อมีคนพัง/งัดกุญแจ (ไม่แจ้งตอนซ่อม)
+    if (CFG.ALERT_CAPTOR && s.mode !== "repair" && now - s.lastAlert >= 40) {
       s.lastAlert = now;
-      const c = captives.get(id);
-      const captor = c && getPlayer(c.captorId);
-      if (captor && captor.dimension.id === p.dimension.id && dist(captor.location, p.location) <= CFG.ALERT_RANGE) {
-        actionbar(captor, `§c⚠ ${p.name} กำลังงัดกุญแจมือ!`);
+      const captor = getPlayer(c.captorId);
+      if (captor && captor.id !== w.id && captor.dimension.id === t.dimension.id && dist(captor.location, t.location) <= CFG.ALERT_RANGE) {
+        actionbar(captor, `§c⚠ ${w.name} กำลังพังกุญแจมือของ ${t.name}!`);
         run(captor, "playsound note.hat @s ~ ~ ~ 1 0.8");
       }
     }
   }
 }
 
-// ถูกตีระหว่างงัด = เสียสมาธิ งัดใหม่
+// ผู้พัง/ซ่อมถูกตี = เสียสมาธิ
 safeSub(world.afterEvents, "entityHurt", ({ hurtEntity }) => {
-  if (hurtEntity && hurtEntity.typeId === "minecraft:player" && picks.has(hurtEntity.id)) {
-    cancelPick(hurtEntity.id, "§cเสียสมาธิ! ต้องเริ่มงัดใหม่");
+  if (hurtEntity && hurtEntity.typeId === "minecraft:player" && workerOf.has(hurtEntity.id)) {
+    cancelWork(workerOf.get(hurtEntity.id), "เสียสมาธิ");
   }
 });
 
@@ -386,6 +504,7 @@ function interrupt(p) {
 // ===================== อีเวนต์ (3 ทางเริ่มจับ: คลิกขวาใส่ตัว / คลิกขวาในอากาศ / ตี) =====================
 safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   dbg(e.player, "interactWithEntity");
+  if (handleClick(e.player, e.itemStack, e.target)) return;
   useOnPlayer(e.player, e.target, e.itemStack);
 });
 
@@ -394,7 +513,7 @@ safeSub(world.afterEvents, "itemUse", (e) => {
   if (!p || p.typeId !== "minecraft:player") return;
   interrupt(p);
   const item = e.itemStack;
-  if (captives.has(p.id)) return captiveClick(p, item);
+  if (handleClick(p, item)) return;
   if (!item || (item.typeId !== CUFF_ID && item.typeId !== KEY_ID)) return;
   dbg(p, "itemUse");
   const t = aimedPlayer(p);
@@ -425,17 +544,18 @@ safeSub(world.beforeEvents, "playerPlaceBlock", (e) => {
 // คลิกขวาที่บล็อกด้วยไอเท็ม (วางบล็อก/ใช้ของ) — ยกเลิก แล้วถ้าถือเหล็กงัดอยู่ให้นับเป็นการคลิกงัด
 safeSub(world.beforeEvents, "itemUseOn", (e) => {
   const p = e.source;
-  if (!p || p.typeId !== "minecraft:player" || !captives.has(p.id)) return;
-  e.cancel = true;
+  if (!p || p.typeId !== "minecraft:player") return;
+  const cap = captives.has(p.id);
+  if (cap) e.cancel = true;
   const item = e.itemStack;
-  system.run(() => captiveClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item)) system.run(() => handleClick(p, item));
 });
 safeSub(world.beforeEvents, "playerInteractWithBlock", (e) => {
   const p = e.player;
-  if (!captives.has(p.id)) return;
-  e.cancel = true;
+  const cap = captives.has(p.id);
+  if (cap) e.cancel = true;
   const item = e.itemStack;
-  system.run(() => captiveClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item)) system.run(() => handleClick(p, item));
 });
 // ชั้นสุดท้าย: ถ้าบล็อกหลุดมาวางได้ ให้ลบทิ้งและคืนของ
 safeSub(world.afterEvents, "playerPlaceBlock", (e) => {
@@ -456,10 +576,11 @@ safeSub(world.afterEvents, "playerBreakBlock", (e) => interrupt(e.player));
 safeSub(world.afterEvents, "entityDie", ({ deadEntity }) => {
   if (!deadEntity || deadEntity.typeId !== "minecraft:player") return;
   cancelArrest(deadEntity.id, "ผู้เล่นตาย");
+  dropWorksOf(deadEntity.id);
   if (captives.has(deadEntity.id)) release(deadEntity.id, undefined);
 });
 safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
-  picks.delete(playerId);
+  dropWorksOf(playerId);
   arrests.delete(playerId);
   for (const [cid, a] of [...arrests]) if (a.targetId === playerId) arrests.delete(cid);
 });
@@ -469,7 +590,8 @@ safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   if (!initialSpawn) return;
   system.runTimeout(() => {
     try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔`); } catch {}
-    if (captives.has(player.id)) animHold(player);
+    if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
+    else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} }
   }, 40);
 });
 
@@ -523,15 +645,29 @@ function tickCaptives() {
   for (const [id, c] of captives) {
     const t = getPlayer(id);
     if (!t) continue;
+    const ws = works.get(id);
+    const beingWorked = !!ws && ws.mode !== "self";
     if (effects) {
       try {
-        t.addEffect("slowness", 60, { amplifier: 1, showParticles: false });
+        if (!beingWorked) t.addEffect("slowness", 60, { amplifier: 1, showParticles: false });
         t.addEffect("weakness", 60, { amplifier: 255, showParticles: false });
         t.addEffect("mining_fatigue", 60, { amplifier: 4, showParticles: false });
       } catch {}
     }
     if (t.isSprinting) {
       try { t.addEffect("slowness", 15, { amplifier: 4, showParticles: false }); } catch {}
+    }
+    // HUD เลือดกุญแจมือ (ข้างบนหลอดเวล) — ตอนงัดเอง tickWorks เป็นคนแสดงแทน
+    if (now % 2 === 0 && !(ws && ws.mode === "self")) {
+      const hp = `§aกุญแจมือ ${cuffBar(c.hp)} §f${Math.ceil(c.hp)}%`;
+      if (beingWorked) {
+        const w = getPlayer(ws.workerId);
+        const verb = ws.mode === "repair" ? "ซ่อม" : "พัง";
+        actionbar(t, `§e${w ? w.name : "ใครบางคน"} กำลัง${verb}กุญแจมือคุณ §7(คลิกขวาเพื่อยกเลิก) ${hp}`);
+      } else {
+        const h = mainHand(t);
+        actionbar(t, h && h.typeId === PICK_ID ? `${hp} §7[คลิกขวา] งัดกุญแจ` : hp);
+      }
     }
     // ส่งท่ามือไขว้หลังซ้ำเป็นระยะ เพื่อให้คนที่เพิ่งเข้ามาใกล้/เพิ่งเข้าโลกเห็นด้วย
     if (refreshAnim && (c.animReady || 0) <= now) animHold(t);
@@ -540,9 +676,16 @@ function tickCaptives() {
 
 function tickPrompts() {
   for (const p of world.getAllPlayers()) {
-    if (arrests.has(p.id)) continue;
+    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id)) continue;
     const held = mainHand(p);
     if (!held) continue;
+    if (isTool(held)) {
+      const tt = aimedPlayer(p);
+      if (tt && captives.has(tt.id) && !works.has(tt.id)) {
+        actionbar(p, held.typeId === PICK_ID ? `§e[คลิกขวา] พังกุญแจมือของ §f${tt.name}` : `§e[คลิกขวา] ซ่อมกุญแจมือของ §f${tt.name}`);
+      }
+      continue;
+    }
     const isCuff = held.typeId === CUFF_ID;
     const keyFor = keyTarget(held);
     if (!isCuff && !keyFor) continue;
@@ -561,7 +704,7 @@ system.runInterval(() => {
   try {
     tickArrests();
     tickCaptives();
-    tickPicks();
+    tickWorks();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {
     console.warn(`[cuff] tick error: ${err}`);

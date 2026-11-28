@@ -16,6 +16,9 @@
       "minecraft:max_stack_size": 1,
       "minecraft:display_name": {
         "value": "item.cuff:tension_wrench"
+      },
+      "minecraft:durability": {
+        "max_durability": 30
       }
     }
   }

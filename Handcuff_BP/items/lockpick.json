@@ -18,7 +18,7 @@
         "value": "item.cuff:lockpick"
       },
       "minecraft:durability": {
-        "max_durability": 6
+        "max_durability": 30
       }
     }
   }
