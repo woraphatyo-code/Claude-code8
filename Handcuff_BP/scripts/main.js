@@ -2,7 +2,7 @@ import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v19";
+const VERSION = "v20";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -1049,15 +1049,19 @@ function friskEntries(target) {
   return out;
 }
 
+const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId === id) return true; return false; };
 function startFrisk(p, target) {
-  if (isLocked(p.id) || arrests.has(p.id) || workerOf.has(p.id)) return;
-  if (!captives.has(target.id)) return;
+  if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
+  if (arrests.has(p.id) || workerOf.has(p.id) || isSearching(p.id)) return actionbar(p, "§cคุณกำลังทำอย่างอื่นอยู่");
+  if (!captives.has(target.id)) return actionbar(p, `§c${target.name} ไม่ได้ถูกจับอยู่ จึงค้นตัวไม่ได้`);
   if (frisks.has(target.id)) return actionbar(p, "§cมีคนกำลังค้นตัวคนนี้อยู่");
   if (p.dimension.id !== target.dimension.id || dist(p.location, target.location) > CFG.ACTION_RANGE) {
     return actionbar(p, `§cเข้าใกล้ ${target.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
   }
   frisks.set(target.id, { searcherId: p.id, start: system.currentTick, slot: p.selectedSlotIndex });
   run(p, "playsound armor.equip_leather @a ~ ~ ~ 0.8 0.9");
+  actionbar(p, `§eเริ่มค้นตัว ${target.name} — ยืนใกล้ๆ รอ ${Math.round(CFG.FRISK_TICKS / 20)} วินาที (Shift = ยกเลิก)`);
+  try { p.sendMessage(`§eเริ่มค้นตัว ${target.name} — ยืนใกล้ๆ รอ ${Math.round(CFG.FRISK_TICKS / 20)} วินาที ห้ามถือของ (Shift = ยกเลิก)`); } catch {}
   try { target.sendMessage(`§e${p.name} กำลังค้นตัวคุณ! (ย่อตัวเพื่อยกเลิก)`); } catch {}
 }
 function cancelFrisk(targetId, reason) {
@@ -1185,6 +1189,12 @@ safeSub(world.afterEvents, "entityHitEntity", (e) => {
       try { const hc = t.getComponent("minecraft:health"), prev = lastHp.get(t.id); if (hc && prev !== undefined) hc.setCurrentValue(prev); } catch {}
     }
     handleClick(a, mainHand(a), t);
+    return;
+  }
+  // มือเปล่าตีผู้ถูกจับ = เริ่มค้นตัว (ไม่ทำร้ายเขา)
+  if (!captives.has(a.id) && t && t.typeId === "minecraft:player" && captives.has(t.id) && !mainHand(a)) {
+    try { const hc = t.getComponent("minecraft:health"), prev = lastHp.get(t.id); if (hc && prev !== undefined) hc.setCurrentValue(prev); } catch {}
+    startFrisk(a, t);
     return;
   }
   // ถือเหล็กงัด/ประแจแล้วตีผู้ถูกจับ = เริ่มพัง/ซ่อม (ไม่ทำร้ายเขา)
@@ -1375,7 +1385,17 @@ function tickPrompts() {
   for (const p of world.getAllPlayers()) {
     if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id)) continue;
     const held = mainHand(p);
-    if (!held) continue;
+    if (!held) {
+      // มือเปล่าเล็งผู้ถูกจับ = บอกวิธีค้นตัว
+      if (isSearching(p.id)) continue;
+      const tt = aimedPlayer(p);
+      if (tt && captives.has(tt.id)) {
+        if (frisks.has(tt.id)) actionbar(p, `§7มีคนกำลังค้นตัว ${tt.name} อยู่`);
+        else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อค้นตัว (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
+        else actionbar(p, `§e[คลิกซ้าย/ขวา มือเปล่า] ค้นตัว §f${tt.name}`);
+      }
+      continue;
+    }
     if (isTaser(held)) {
       const d = TASERS[held.typeId];
       const left = cooldownLeft(p, held.typeId);
