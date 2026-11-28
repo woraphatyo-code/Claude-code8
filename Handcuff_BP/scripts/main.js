@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v14";
+const VERSION = "v15";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -496,11 +496,12 @@ function attempt(s, actor) {
 function handleClick(p, item, hint) {
   const tool = isTool(item) ? item.typeId : undefined;
   const isCap = captives.has(p.id);
-  const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item);
-  if (!isCap && !tool && !gun && !chainItem && !can && !workerOf.has(p.id)) return false;
+  const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item), dec = isDecoy(item);
+  if (!isCap && !tool && !gun && !chainItem && !can && !dec && !workerOf.has(p.id)) return false;
   const now = system.currentTick;
   if (now - (lastClick.get(p.id) ?? -99) < 3) return true; // อีเวนต์เดียวกันที่เด้งมาหลายทาง
   lastClick.set(p.id, now);
+  if (dec) { startEat(p, item); return true; }
   if (gun) { fireTaser(p, item); return true; }
   if (can) { throwCanister(p, item); return true; }
   if (chainItem) { chainClick(p, item, hint); return true; }
@@ -954,10 +955,37 @@ function cancelDecoy(id, msg) {
   const p = getPlayer(id);
   if (p && msg) { actionbar(p, msg); run(p, "playsound random.fizz @a ~ ~ ~ 0.5 1.2"); }
 }
-safeSub(world.afterEvents, "itemCompleteUse", (e) => {
-  const p = e.source;
-  if (p && p.typeId === "minecraft:player" && e.itemStack && e.itemStack.typeId === DECOY_ID) addDecoy(p);
-});
+// "กิน" ด้วยสคริปต์ (ไม่พึ่งคอมโพเนนต์อาหารของเกม): คลิกขวาแล้วถือค้างไว้ ~1.6 วิ จะกินจนเสร็จ ถ้าเปลี่ยนช่องถือ = ยกเลิก
+const eats = new Map(); // playerId -> { start, slot }
+const EAT_TICKS = 32;
+const isDecoy = (item) => !!item && item.typeId === DECOY_ID;
+function startEat(p, item) {
+  if (!captives.has(p.id)) return actionbar(p, "§cกระป๋องหลอกใช้ได้เฉพาะตอนถูกจับ");
+  if (eats.has(p.id) || isLocked(p.id) && stuns.has(p.id)) return;
+  eats.set(p.id, { start: system.currentTick, slot: p.selectedSlotIndex });
+  run(p, "playsound random.eat @a ~ ~ ~ 0.8 1.0");
+}
+function tickEats() {
+  const now = system.currentTick;
+  for (const [id, e] of [...eats]) {
+    const p = getPlayer(id);
+    if (!p || !captives.has(id) || stuns.has(id)) { eats.delete(id); continue; }
+    const held = mainHand(p);
+    if (p.selectedSlotIndex !== e.slot || !held || held.typeId !== DECOY_ID) {
+      eats.delete(id); actionbar(p, "§cหยุดกินกระป๋องหลอก"); continue;
+    }
+    const t = now - e.start;
+    if (t % 4 === 0) run(p, `playsound random.eat @a ~ ~ ~ 0.6 ${(0.9 + Math.random() * 0.3).toFixed(2)}`);
+    if (t % 2 === 0) {
+      const n = Math.min(10, Math.floor(t / EAT_TICKS * 10));
+      actionbar(p, `§aกำลังกินกระป๋องหลอก §8[§a${"█".repeat(n)}§8${"█".repeat(10 - n)}§8]`);
+    }
+    if (t >= EAT_TICKS) {
+      eats.delete(id);
+      if (consumeOne(p, DECOY_ID)) addDecoy(p);
+    }
+  }
+}
 
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
@@ -1036,11 +1064,6 @@ safeSub(world.beforeEvents, "playerPlaceBlock", (e) => {
 safeSub(world.beforeEvents, "itemUse", (e) => {
   const p = e.source;
   if (p && stuns.has(p.id)) e.cancel = true;
-  // กระป๋องหลอกใช้ได้เฉพาะตอนถูกกุญแจมือ
-  if (p && e.itemStack && e.itemStack.typeId === DECOY_ID && !captives.has(p.id)) {
-    e.cancel = true;
-    system.run(() => actionbar(p, "§cกระป๋องหลอกใช้ได้เฉพาะตอนถูกจับ"));
-  }
 });
 // คลิกขวาที่บล็อกด้วยไอเท็ม (วางบล็อก/ใช้ของ) — ยกเลิก แล้วถ้าถือเหล็กงัดอยู่ให้นับเป็นการคลิกงัด
 safeSub(world.beforeEvents, "itemUseOn", (e) => {
@@ -1049,14 +1072,14 @@ safeSub(world.beforeEvents, "itemUseOn", (e) => {
   const cap = captives.has(p.id);
   if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item)) system.run(() => handleClick(p, item));
 });
 safeSub(world.beforeEvents, "playerInteractWithBlock", (e) => {
   const p = e.player;
   const cap = captives.has(p.id);
   if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item)) system.run(() => handleClick(p, item));
 });
 // ชั้นสุดท้าย: ถ้าบล็อกหลุดมาวางได้ ให้ลบทิ้งและคืนของ
 safeSub(world.afterEvents, "playerPlaceBlock", (e) => {
@@ -1084,6 +1107,7 @@ safeSub(world.afterEvents, "entityDie", ({ deadEntity }) => {
 safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   dropWorksOf(playerId);
   stuns.delete(playerId);
+  eats.delete(playerId);
   chains.delete(playerId);
   for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) chains.delete(cid);
   arrests.delete(playerId);
@@ -1237,6 +1261,7 @@ system.runInterval(() => {
     tickShots();
     tickCans();
     tickChains();
+    tickEats();
     tickStuns();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {

@@ -4,7 +4,7 @@
     "description": {
       "identifier": "cuff:broken_handcuffs",
       "menu_category": {
-        "category": "none"
+        "category": "equipment"
       }
     },
     "components": {

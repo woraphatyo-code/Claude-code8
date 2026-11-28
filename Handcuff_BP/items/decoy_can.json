@@ -16,15 +16,6 @@
       "minecraft:max_stack_size": 16,
       "minecraft:display_name": {
         "value": "item.cuff:decoy_can"
-      },
-      "minecraft:food": {
-        "nutrition": 0,
-        "saturation_modifier": "low",
-        "can_always_eat": true
-      },
-      "minecraft:use_modifiers": {
-        "use_duration": 1.6,
-        "movement_modifier": 1.0
       }
     }
   }
