@@ -37,6 +37,42 @@
     },
     "cuff_decoy": {
       "textures": "textures/items/decoy_can"
+    },
+    "cuff_police_helmet": {
+      "textures": "textures/items/police_helmet"
+    },
+    "cuff_police_chest": {
+      "textures": "textures/items/police_chest"
+    },
+    "cuff_police_legs": {
+      "textures": "textures/items/police_legs"
+    },
+    "cuff_police_boots": {
+      "textures": "textures/items/police_boots"
+    },
+    "cuff_robber_helmet": {
+      "textures": "textures/items/robber_helmet"
+    },
+    "cuff_robber_chest": {
+      "textures": "textures/items/robber_chest"
+    },
+    "cuff_robber_legs": {
+      "textures": "textures/items/robber_legs"
+    },
+    "cuff_robber_boots": {
+      "textures": "textures/items/robber_boots"
+    },
+    "cuff_prison_helmet": {
+      "textures": "textures/items/prison_helmet"
+    },
+    "cuff_prison_chest": {
+      "textures": "textures/items/prison_chest"
+    },
+    "cuff_prison_legs": {
+      "textures": "textures/items/prison_legs"
+    },
+    "cuff_prison_boots": {
+      "textures": "textures/items/prison_boots"
     }
   }
 }
