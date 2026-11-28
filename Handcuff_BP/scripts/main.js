@@ -2,7 +2,7 @@ import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v22";
+const VERSION = "v23";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -1026,6 +1026,24 @@ function itemLabel(it) {
   if (ITEM_TH[it.typeId]) return ITEM_TH[it.typeId];
   return it.typeId.replace(/^[^:]+:/, "").replace(/_/g, " ");
 }
+// ไอคอนไอเท็มในหน้าต่างค้นตัว: ไอเท็มของมอดนี้ใช้ไฟล์ของเราเอง, ไอเท็มทั่วไปของเกมใช้ textures/items/<ชื่อ>,
+// บล็อกที่ชื่อไฟล์ไม่ตรงกับชื่อไอเท็มใช้ตารางนี้ (ถ้าไม่รู้จักจะไม่แสดงรูป)
+const BLOCK_ICON = {
+  stone: "stone", dirt: "dirt", cobblestone: "cobblestone", sand: "sand", gravel: "gravel", glass: "glass", bookshelf: "bookshelf_front",
+  oak_planks: "planks_oak", spruce_planks: "planks_spruce", birch_planks: "planks_birch", jungle_planks: "planks_jungle",
+  acacia_planks: "planks_acacia", dark_oak_planks: "planks_big_oak", oak_log: "log_oak", spruce_log: "log_spruce", birch_log: "log_birch",
+  crafting_table: "crafting_table_front", furnace: "furnace_front_off", tnt: "tnt_side", torch: "torch_on", iron_block: "iron_block",
+  gold_block: "gold_block", diamond_block: "diamond_block", emerald_block: "emerald_block", coal_ore: "coal_ore", iron_ore: "iron_ore",
+  gold_ore: "gold_ore", diamond_ore: "diamond_ore", obsidian: "obsidian", netherrack: "netherrack", glowstone: "glowstone",
+  white_wool: "wool_colored_white", black_wool: "wool_colored_black", blue_wool: "wool_colored_blue", orange_wool: "wool_colored_orange",
+  redstone_block: "redstone_block", copper_block: "copper_block", hay_block: "hay_block_side",
+};
+function iconPath(typeId) {
+  const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
+  if (ns === "cuff") return `textures/items/${name}`;
+  if (BLOCK_ICON[name]) return `textures/blocks/${BLOCK_ICON[name]}`;
+  return `textures/items/${name}`;
+}
 const ARMOR_SLOTS = [
   [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
 ];
@@ -1038,6 +1056,7 @@ function friskEntries(target) {
       const it = inv.getItem(i);
       if (!it) continue;
       out.push({
+        icon: iconPath(it.typeId),
         label: `§f${itemLabel(it)} §7x${it.amount}\n§8${i < 9 ? "แถบถือของ ช่อง " + (i + 1) : "กระเป๋า"}`,
         take: () => { const cur = inv.getItem(i); if (!cur || cur.typeId !== it.typeId) return undefined; inv.setItem(i, undefined); return cur; },
       });
@@ -1049,6 +1068,7 @@ function friskEntries(target) {
       const it = eq.getEquipment(slot);
       if (!it) continue;
       out.push({
+        icon: iconPath(it.typeId),
         label: `§f${itemLabel(it)} §7x${it.amount}\n§8สวมอยู่: ${name}`,
         take: () => { const cur = eq.getEquipment(slot); if (!cur || cur.typeId !== it.typeId) return undefined; eq.setEquipment(slot, undefined); return cur; },
       });
@@ -1114,7 +1134,7 @@ function openFrisk(p, target, tries) {
   form.body(entries.length
     ? `§7พบของ ${entries.length} รายการ (กุญแจมือ ${Math.ceil(c.hp)}%)${CFG.FRISK_CONFISCATE ? "\n§7แตะรายการเพื่อยึด" : ""}`
     : `§7ไม่พบของใดๆ (กุญแจมือ ${Math.ceil(c.hp)}%)`);
-  for (const e of entries) form.button(e.label);
+  for (const e of entries) form.button(e.label, e.icon);
   form.button("§cปิด");
   form.show(p).then((res) => {
     if (res.canceled) {
