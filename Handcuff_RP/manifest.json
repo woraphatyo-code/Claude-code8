@@ -1,0 +1,39 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "มอดจับตัว - กุญแจมือ (RP)",
+    "description": "ไอเท็มและข้อความ",
+    "uuid": "24163df4-c56f-4b2c-95d8-aae56782f530",
+    "version": [
+      1,
+      0,
+      6
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      50
+    ]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "aad34373-5462-4412-b9b0-335b8c360141",
+      "version": [
+        1,
+        0,
+        6
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "uuid": "afe6c917-6035-490f-97e1-ba7dc3822f5a",
+      "version": [
+        1,
+        0,
+        6
+      ]
+    }
+  ]
+}

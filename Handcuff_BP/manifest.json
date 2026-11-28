@@ -1,0 +1,54 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "มอดจับตัว - กุญแจมือ (BP)",
+    "description": "ระบบจับกุมด้วยกุญแจมือ",
+    "uuid": "afe6c917-6035-490f-97e1-ba7dc3822f5a",
+    "version": [
+      1,
+      0,
+      6
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      50
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "9bbb7ee6-f675-4f99-99f7-c8f5d5f19de9",
+      "version": [
+        1,
+        0,
+        6
+      ]
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "7e665444-c23e-4802-840d-2b574750b450",
+      "version": [
+        1,
+        0,
+        6
+      ],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    {
+      "uuid": "24163df4-c56f-4b2c-95d8-aae56782f530",
+      "version": [
+        1,
+        0,
+        6
+      ]
+    },
+    {
+      "module_name": "@minecraft/server",
+      "version": "1.14.0"
+    }
+  ]
+}

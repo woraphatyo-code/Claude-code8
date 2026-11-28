@@ -1,0 +1,18 @@
+{
+  "resource_pack_name": "handcuff",
+  "texture_name": "atlas.items",
+  "texture_data": {
+    "cuff_handcuffs": {
+      "textures": "textures/items/handcuffs"
+    },
+    "cuff_key": {
+      "textures": "textures/items/handcuff_key"
+    },
+    "cuff_lockpick": {
+      "textures": "textures/items/lockpick"
+    },
+    "cuff_wrench": {
+      "textures": "textures/items/tension_wrench"
+    }
+  }
+}
