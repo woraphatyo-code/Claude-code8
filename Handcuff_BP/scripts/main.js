@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v10";
+const VERSION = "v11";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -21,7 +21,7 @@ const CFG = {
   TASER_SPEED: 1.4,      // ความเร็วหัวช็อต (บล็อก/tick)
   WIRE_MAX: 20,          // สายช็อตยาวสุด เกินนี้สายขาด
   CHAIN_LENGTHS: [3, 2, 1], // ความยาวโซ่ (บล็อก) — ผู้ล่ามกดย่อเพื่อสลับ 3 → 2 → 1 → 3 …
-  CHAIN_PULL_MAX: 0.1,   // แรงดึงสูงสุดต่อ tick (ยิ่งน้อยยิ่งเดินช้า)
+  CHAIN_HARD: 0.25,      // โซ่ยืดเกินความยาวได้ไม่เกินนี้ (ตึงที่ระยะโซ่พอดี)
   CHAIN_BREAK: 20,       // ห่างเกินนี้โซ่ขาด
   CANISTER_FUSE: 30,     // ตกพื้นแล้วรอ 1.5 วินาทีก่อนปล่อยไฟ
   CANISTER_RADIUS: 4,    // รัศมีช็อตของกระป๋อง (บล็อก)
@@ -821,17 +821,19 @@ function tickChains() {
     drawChain(c.dimension, { x: lp.x, y: lp.y + 0.9, z: lp.z }, { x: cp.x, y: cp.y + 0.9, z: cp.z }, ch, L, now);
     if (now % 15 === 0) animChain(l);
     if (d > L) {
-      const strength = Math.min(CFG.CHAIN_PULL_MAX, 0.04 + (d - L) * 0.04);
+      // 1) แรงดึงแบบเดินตาม: แรงขึ้นกับความเร็วของผู้ล่าม — เราเดินเร็ว คนถูกล่ามก็เดินเร็วตาม
+      let sp = 0;
+      try { const v = l.getVelocity(); sp = Math.hypot(v.x, v.z); } catch {}
+      const strength = Math.min(0.45, 0.06 + (d - L) * 0.25 + sp * 0.9);
       pullToward(c, ch, dx / d, dz / d, strength);
-      if (now % 20 === 0) run(c, "playsound armor.equip_chain @a ~ ~ ~ 0.4 0.8");
-      // ถ้าดึงอยู่แต่ไม่ขยับเลยนานๆ ให้ใช้วิธีสำรอง
-      if (now % 10 === 0) {
-        const moved = Math.hypot(cp.x - ch.lastX, cp.z - ch.lastZ);
-        ch.still = moved < 0.15 ? ch.still + 1 : 0;
-        if (ch.still >= 2) ch.fb = true;
-        ch.lastX = cp.x; ch.lastZ = cp.z;
+      // 2) ตัวล็อกความยาวโซ่: โซ่ยืดเกินความยาวไม่ได้ ส่วนที่เกิน (เกิน CHAIN_HARD) จะถูกดึงกลับทันที
+      const excess = d - (L + CFG.CHAIN_HARD);
+      if (excess > 0) {
+        const k = excess / d, l2 = c.location;
+        run(c, `tp @s ${(l2.x + dx * k).toFixed(3)} ${l2.y.toFixed(3)} ${(l2.z + dz * k).toFixed(3)} ~ ~ true`);
       }
-    } else { ch.still = 0; }
+      if (now % 20 === 0) run(c, "playsound armor.equip_chain @a ~ ~ ~ 0.4 0.8");
+    }
   }
 }
 
