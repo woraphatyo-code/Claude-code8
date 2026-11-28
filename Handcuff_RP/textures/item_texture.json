@@ -73,6 +73,9 @@
     },
     "cuff_prison_boots": {
       "textures": "textures/items/prison_boots"
+    },
+    "cuff_gloves": {
+      "textures": "textures/items/search_gloves"
     }
   }
 }

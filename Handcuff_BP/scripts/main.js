@@ -2,7 +2,7 @@ import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v21";
+const VERSION = "v22";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -39,6 +39,7 @@ const CHAIN_ID = "cuff:chain";
 const CANISTER_ID = "cuff:stun_canister"; // ระเบิดไฟฟ้า (คง id เดิม)
 const BATON_ID = "cuff:stun_baton";
 const DECOY_ID = "cuff:decoy_can";
+const GLOVE_ID = "cuff:search_gloves"; // ถุงมือค้นตัว
 const BROKEN_ID = "cuff:broken_handcuffs";
 const TAG_MARK = "§8[§aกุญแจ§8]";
 const KEY_LORE = "§8id:";
@@ -510,12 +511,19 @@ function attempt(s, actor) {
 function handleClick(p, item, hint) {
   const tool = isTool(item) ? item.typeId : undefined;
   const isCap = captives.has(p.id);
-  const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item), dec = isDecoy(item);
-  if (!isCap && !tool && !gun && !chainItem && !can && !dec && !workerOf.has(p.id)) return false;
+  const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item), dec = isDecoy(item), glove = isGlove(item);
+  if (!isCap && !tool && !gun && !chainItem && !can && !dec && !glove && !workerOf.has(p.id)) return false;
   const now = system.currentTick;
   if (now - (lastClick.get(p.id) ?? -99) < 3) return true; // อีเวนต์เดียวกันที่เด้งมาหลายทาง
   lastClick.set(p.id, now);
   if (dec) { startEat(p, item); return true; }
+  if (glove) {
+    if (isCap) { actionbar(p, "§cคุณถูกจับอยู่ ค้นตัวคนอื่นไม่ได้"); return true; }
+    const tg = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
+    if (!tg) actionbar(p, "§cเล็งไปที่ผู้ที่ถูกจับแล้วคลิกขวาด้วยถุงมือค้นตัว");
+    else startFrisk(p, tg);
+    return true;
+  }
   if (gun) { fireTaser(p, item); return true; }
   if (can) { throwCanister(p, item); return true; }
   if (chainItem) { chainClick(p, item, hint); return true; }
@@ -1049,6 +1057,7 @@ function friskEntries(target) {
   return out;
 }
 
+const isGlove = (item) => !!item && item.typeId === GLOVE_ID;
 const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId === id) return true; return false; };
 function startFrisk(p, target) {
   if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
@@ -1061,7 +1070,7 @@ function startFrisk(p, target) {
   frisks.set(target.id, { searcherId: p.id, start: system.currentTick, slot: p.selectedSlotIndex });
   run(p, "playsound armor.equip_leather @a ~ ~ ~ 0.8 0.9");
   actionbar(p, `§eเริ่มค้นตัว ${target.name} — ยืนใกล้ๆ รอ ${Math.round(CFG.FRISK_TICKS / 20)} วินาที (Shift = ยกเลิก)`);
-  try { p.sendMessage(`§eเริ่มค้นตัว ${target.name} — ยืนใกล้ๆ รอ ${Math.round(CFG.FRISK_TICKS / 20)} วินาที ห้ามถือของ (Shift = ยกเลิก)`); } catch {}
+  try { p.sendMessage(`§eเริ่มค้นตัว ${target.name} — ยืนใกล้ๆ ถือถุงมือค้นตัวไว้ รอ ${Math.round(CFG.FRISK_TICKS / 20)} วินาที (Shift = ยกเลิก)`); } catch {}
   try { target.sendMessage(`§e${p.name} กำลังค้นตัวคุณ! (ย่อตัวเพื่อยกเลิก)`); } catch {}
 }
 function cancelFrisk(targetId, reason) {
@@ -1080,7 +1089,8 @@ function tickFrisks() {
     if (stuns.has(f.searcherId)) { cancelFrisk(tid, "ถูกช็อต"); continue; }
     if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE) { cancelFrisk(tid, "ห่างเกิน 2.5 บล็อก"); continue; }
     if (now - f.start > 5 && (s.isSneaking || t.isSneaking)) { cancelFrisk(tid, s.isSneaking ? "ยกเลิกเอง" : "ผู้ถูกจับยกเลิก (ย่อตัว)"); continue; }
-    if (s.selectedSlotIndex !== f.slot || mainHand(s)) { cancelFrisk(tid, "ต้องใช้มือเปล่า"); continue; }
+    const gh = mainHand(s);
+    if (s.selectedSlotIndex !== f.slot || !gh || gh.typeId !== GLOVE_ID) { cancelFrisk(tid, "ต้องถือถุงมือค้นตัวไว้"); continue; }
     const t0 = now - f.start;
     if (t0 % 8 === 0) run(s, "playsound armor.equip_leather @a ~ ~ ~ 0.4 1.2");
     if (t0 % 2 === 0) {
@@ -1160,7 +1170,6 @@ function interrupt(p) {
 // ===================== อีเวนต์ (3 ทางเริ่มจับ: คลิกขวาใส่ตัว / คลิกขวาในอากาศ / ตี) =====================
 safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   dbg(e.player, "interactWithEntity");
-  if (!e.itemStack && e.target && e.target.typeId === "minecraft:player" && captives.has(e.target.id)) { startFrisk(e.player, e.target); return; }
   if (handleClick(e.player, e.itemStack, e.target)) return;
   useOnPlayer(e.player, e.target, e.itemStack);
 });
@@ -1191,8 +1200,8 @@ safeSub(world.afterEvents, "entityHitEntity", (e) => {
     handleClick(a, mainHand(a), t);
     return;
   }
-  // มือเปล่าตีผู้ถูกจับ = เริ่มค้นตัว (ไม่ทำร้ายเขา)
-  if (!captives.has(a.id) && t && t.typeId === "minecraft:player" && captives.has(t.id) && !mainHand(a)) {
+  // ถือถุงมือค้นตัวแล้วตีผู้ถูกจับ = เริ่มค้นตัว (ไม่ทำร้ายเขา)
+  if (!captives.has(a.id) && t && t.typeId === "minecraft:player" && captives.has(t.id) && isGlove(mainHand(a))) {
     try { const hc = t.getComponent("minecraft:health"), prev = lastHp.get(t.id); if (hc && prev !== undefined) hc.setCurrentValue(prev); } catch {}
     startFrisk(a, t);
     return;
@@ -1238,14 +1247,14 @@ safeSub(world.beforeEvents, "itemUseOn", (e) => {
   const cap = captives.has(p.id);
   if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item) || isGlove(item)) system.run(() => handleClick(p, item));
 });
 safeSub(world.beforeEvents, "playerInteractWithBlock", (e) => {
   const p = e.player;
   const cap = captives.has(p.id);
   if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item) || isGlove(item)) system.run(() => handleClick(p, item));
 });
 // ชั้นสุดท้าย: ถ้าบล็อกหลุดมาวางได้ ให้ลบทิ้งและคืนของ
 safeSub(world.afterEvents, "playerPlaceBlock", (e) => {
@@ -1385,14 +1394,14 @@ function tickPrompts() {
   for (const p of world.getAllPlayers()) {
     if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id)) continue;
     const held = mainHand(p);
-    if (!held) {
-      // มือเปล่าเล็งผู้ถูกจับ = บอกวิธีค้นตัว
+    if (!held) continue;
+    if (isGlove(held)) {
       if (isSearching(p.id)) continue;
       const tt = aimedPlayer(p);
       if (tt && captives.has(tt.id)) {
         if (frisks.has(tt.id)) actionbar(p, `§7มีคนกำลังค้นตัว ${tt.name} อยู่`);
         else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อค้นตัว (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
-        else actionbar(p, `§e[คลิกซ้าย/ขวา มือเปล่า] ค้นตัว §f${tt.name}`);
+        else actionbar(p, `§e[คลิกขวา] ค้นตัว §f${tt.name}`);
       }
       continue;
     }
