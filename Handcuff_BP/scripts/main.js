@@ -1,7 +1,8 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
+import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v18";
+const VERSION = "v19";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -17,6 +18,8 @@ const CFG = {
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
+  FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
+  FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
   DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
   COST_MISS: 1,          // ... และต่อการพลาด (ของทนสูงสุด 30)
   TASER_RANGE: 15,       // ระยะยิงปืนช็อต (บล็อก)
@@ -316,6 +319,7 @@ function release(targetId, releaser, escaped = false) {
   if (!c) return;
   captives.delete(targetId);
   endWork(targetId);
+  frisks.delete(targetId);
   chains.delete(targetId);
   save();
   const sndTarget = getPlayer(targetId);
@@ -998,6 +1002,125 @@ function tickEats() {
   }
 }
 
+// ===================== ค้นตัวผู้ถูกจับ =====================
+// มือเปล่า + คลิกขวาที่ผู้ถูกจับ (ภายใน 2.5 บล็อก) ค้างไว้ ~3 วิ → เปิดหน้าต่างรายการของทั้งหมดของเขา
+// (ช่องถือของ กระเป๋า เกราะ มือรอง) แตะรายการเพื่อยึดมาเก็บ ปิดแล้วจบการค้น
+// ผู้ถูกค้นย่อตัวเพื่อยกเลิกได้ ผู้ค้นกด Shift/ขยับห่าง/ถือของ = ยกเลิก
+/** targetId -> { searcherId, start, slot } */
+const frisks = new Map();
+const ITEM_TH = {
+  "cuff:handcuffs": "กุญแจมือ", "cuff:handcuff_key": "กุญแจ", "cuff:lockpick": "เหล็กงัดกุญแจ", "cuff:tension_wrench": "ประแจซ่อมกุญแจ",
+  "cuff:chain": "โซ่ล่ามกุญแจมือ", "cuff:stun_baton": "กระบองไฟฟ้า", "cuff:stun_canister": "ระเบิดไฟฟ้า", "cuff:decoy_can": "กระป๋องหลอก",
+  "cuff:taser_1": "ปืนช็อต Mk.1", "cuff:taser_2": "ปืนช็อต Mk.2", "cuff:taser_3": "ปืนช็อต Mk.3",
+};
+function itemLabel(it) {
+  if (it.nameTag) return it.nameTag.replace(/\n.*/s, "");
+  if (ITEM_TH[it.typeId]) return ITEM_TH[it.typeId];
+  return it.typeId.replace(/^[^:]+:/, "").replace(/_/g, " ");
+}
+const ARMOR_SLOTS = [
+  [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
+];
+// รายการของทั้งหมดของผู้ถูกค้น: { label, take() }
+function friskEntries(target) {
+  const out = [];
+  try {
+    const inv = target.getComponent("minecraft:inventory").container;
+    for (let i = 0; i < inv.size; i++) {
+      const it = inv.getItem(i);
+      if (!it) continue;
+      out.push({
+        label: `§f${itemLabel(it)} §7x${it.amount}\n§8${i < 9 ? "แถบถือของ ช่อง " + (i + 1) : "กระเป๋า"}`,
+        take: () => { const cur = inv.getItem(i); if (!cur || cur.typeId !== it.typeId) return undefined; inv.setItem(i, undefined); return cur; },
+      });
+    }
+  } catch {}
+  try {
+    const eq = target.getComponent("minecraft:equippable");
+    for (const [slot, name] of ARMOR_SLOTS) {
+      const it = eq.getEquipment(slot);
+      if (!it) continue;
+      out.push({
+        label: `§f${itemLabel(it)} §7x${it.amount}\n§8สวมอยู่: ${name}`,
+        take: () => { const cur = eq.getEquipment(slot); if (!cur || cur.typeId !== it.typeId) return undefined; eq.setEquipment(slot, undefined); return cur; },
+      });
+    }
+  } catch {}
+  return out;
+}
+
+function startFrisk(p, target) {
+  if (isLocked(p.id) || arrests.has(p.id) || workerOf.has(p.id)) return;
+  if (!captives.has(target.id)) return;
+  if (frisks.has(target.id)) return actionbar(p, "§cมีคนกำลังค้นตัวคนนี้อยู่");
+  if (p.dimension.id !== target.dimension.id || dist(p.location, target.location) > CFG.ACTION_RANGE) {
+    return actionbar(p, `§cเข้าใกล้ ${target.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
+  }
+  frisks.set(target.id, { searcherId: p.id, start: system.currentTick, slot: p.selectedSlotIndex });
+  run(p, "playsound armor.equip_leather @a ~ ~ ~ 0.8 0.9");
+  try { target.sendMessage(`§e${p.name} กำลังค้นตัวคุณ! (ย่อตัวเพื่อยกเลิก)`); } catch {}
+}
+function cancelFrisk(targetId, reason) {
+  const f = frisks.get(targetId);
+  if (!f) return;
+  frisks.delete(targetId);
+  const s = getPlayer(f.searcherId), t = getPlayer(targetId);
+  if (s) actionbar(s, `§cยกเลิกการค้นตัว: ${reason}`);
+  if (t) actionbar(t, "§aไม่มีใครค้นตัวคุณแล้ว");
+}
+function tickFrisks() {
+  const now = system.currentTick;
+  for (const [tid, f] of [...frisks]) {
+    const t = getPlayer(tid), s = getPlayer(f.searcherId);
+    if (!t || !s || !captives.has(tid)) { frisks.delete(tid); continue; }
+    if (stuns.has(f.searcherId)) { cancelFrisk(tid, "ถูกช็อต"); continue; }
+    if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE) { cancelFrisk(tid, "ห่างเกิน 2.5 บล็อก"); continue; }
+    if (now - f.start > 5 && (s.isSneaking || t.isSneaking)) { cancelFrisk(tid, s.isSneaking ? "ยกเลิกเอง" : "ผู้ถูกจับยกเลิก (ย่อตัว)"); continue; }
+    if (s.selectedSlotIndex !== f.slot || mainHand(s)) { cancelFrisk(tid, "ต้องใช้มือเปล่า"); continue; }
+    const t0 = now - f.start;
+    if (t0 % 8 === 0) run(s, "playsound armor.equip_leather @a ~ ~ ~ 0.4 1.2");
+    if (t0 % 2 === 0) {
+      const n = Math.min(10, Math.floor((t0 / CFG.FRISK_TICKS) * 10));
+      actionbar(s, `§eกำลังค้นตัว ${t.name} §8[§a${"█".repeat(n)}§8${"█".repeat(10 - n)}§8] §7(Shift=ยกเลิก)`);
+      actionbar(t, `§e${s.name} กำลังค้นตัวคุณ §7(ย่อตัวเพื่อยกเลิก)`);
+    }
+    if (t0 >= CFG.FRISK_TICKS) {
+      frisks.delete(tid);
+      run(s, "playsound random.pop @a ~ ~ ~ 0.8 1.3");
+      openFrisk(s, t, 0);
+    }
+  }
+}
+
+function openFrisk(p, target, tries) {
+  if (!captives.has(target.id)) return;
+  const entries = friskEntries(target);
+  const c = captives.get(target.id);
+  const form = new ActionFormData().title(`ค้นตัว ${target.name}`);
+  form.body(entries.length
+    ? `§7พบของ ${entries.length} รายการ (กุญแจมือ ${Math.ceil(c.hp)}%)${CFG.FRISK_CONFISCATE ? "\n§7แตะรายการเพื่อยึด" : ""}`
+    : `§7ไม่พบของใดๆ (กุญแจมือ ${Math.ceil(c.hp)}%)`);
+  for (const e of entries) form.button(e.label);
+  form.button("§cปิด");
+  form.show(p).then((res) => {
+    if (res.canceled) {
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFrisk(p, target, tries + 1), 10);
+      return;
+    }
+    const i = res.selection;
+    if (i === undefined || i >= entries.length) return;
+    if (!CFG.FRISK_CONFISCATE || !captives.has(target.id) || dist(p.location, target.location) > CFG.ACTION_RANGE + 2) return;
+    const taken = entries[i].take();
+    if (taken) {
+      giveKey(p, taken);
+      run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
+      actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
+      try { target.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+    }
+    openFrisk(p, target, 0);
+  }).catch(() => {});
+}
+
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
   if (stuns.has(a.id)) return;
@@ -1033,6 +1156,7 @@ function interrupt(p) {
 // ===================== อีเวนต์ (3 ทางเริ่มจับ: คลิกขวาใส่ตัว / คลิกขวาในอากาศ / ตี) =====================
 safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   dbg(e.player, "interactWithEntity");
+  if (!e.itemStack && e.target && e.target.typeId === "minecraft:player" && captives.has(e.target.id)) { startFrisk(e.player, e.target); return; }
   if (handleClick(e.player, e.itemStack, e.target)) return;
   useOnPlayer(e.player, e.target, e.itemStack);
 });
@@ -1140,6 +1264,8 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   dropWorksOf(playerId);
   stuns.delete(playerId);
   eats.delete(playerId);
+  frisks.delete(playerId);
+  for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
   chains.delete(playerId);
   for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) chains.delete(cid);
   arrests.delete(playerId);
@@ -1295,6 +1421,7 @@ system.runInterval(() => {
     tickCans();
     tickChains();
     tickEats();
+    tickFrisks();
     tickStuns();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {
