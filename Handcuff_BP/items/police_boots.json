@@ -4,7 +4,8 @@
     "description": {
       "identifier": "cuff:police_boots",
       "menu_category": {
-        "category": "equipment"
+        "category": "equipment",
+        "group": "itemGroup.name.cuff_uniforms"
       }
     },
     "components": {
