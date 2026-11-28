@@ -1,8 +1,9 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
+import { ICONS } from "./icons.js";
 
-const VERSION = "v23";
+const VERSION = "v24";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -520,7 +521,7 @@ function handleClick(p, item, hint) {
   if (glove) {
     if (isCap) { actionbar(p, "§cคุณถูกจับอยู่ ค้นตัวคนอื่นไม่ได้"); return true; }
     const tg = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
-    if (!tg) actionbar(p, "§cเล็งไปที่ผู้ที่ถูกจับแล้วคลิกขวาด้วยถุงมือค้นตัว");
+    if (!tg) actionbar(p, "§cเล็งไปที่ผู้เล่นที่จะค้นตัวแล้วคลิกขวาด้วยถุงมือค้นตัว");
     else startFrisk(p, tg);
     return true;
   }
@@ -1026,23 +1027,11 @@ function itemLabel(it) {
   if (ITEM_TH[it.typeId]) return ITEM_TH[it.typeId];
   return it.typeId.replace(/^[^:]+:/, "").replace(/_/g, " ");
 }
-// ไอคอนไอเท็มในหน้าต่างค้นตัว: ไอเท็มของมอดนี้ใช้ไฟล์ของเราเอง, ไอเท็มทั่วไปของเกมใช้ textures/items/<ชื่อ>,
-// บล็อกที่ชื่อไฟล์ไม่ตรงกับชื่อไอเท็มใช้ตารางนี้ (ถ้าไม่รู้จักจะไม่แสดงรูป)
-const BLOCK_ICON = {
-  stone: "stone", dirt: "dirt", cobblestone: "cobblestone", sand: "sand", gravel: "gravel", glass: "glass", bookshelf: "bookshelf_front",
-  oak_planks: "planks_oak", spruce_planks: "planks_spruce", birch_planks: "planks_birch", jungle_planks: "planks_jungle",
-  acacia_planks: "planks_acacia", dark_oak_planks: "planks_big_oak", oak_log: "log_oak", spruce_log: "log_spruce", birch_log: "log_birch",
-  crafting_table: "crafting_table_front", furnace: "furnace_front_off", tnt: "tnt_side", torch: "torch_on", iron_block: "iron_block",
-  gold_block: "gold_block", diamond_block: "diamond_block", emerald_block: "emerald_block", coal_ore: "coal_ore", iron_ore: "iron_ore",
-  gold_ore: "gold_ore", diamond_ore: "diamond_ore", obsidian: "obsidian", netherrack: "netherrack", glowstone: "glowstone",
-  white_wool: "wool_colored_white", black_wool: "wool_colored_black", blue_wool: "wool_colored_blue", orange_wool: "wool_colored_orange",
-  redstone_block: "redstone_block", copper_block: "copper_block", hay_block: "hay_block_side",
-};
+// ไอคอนไอเท็มในหน้าต่างค้นตัว: ไอเท็มของมอดนี้ใช้ไฟล์ของเราเอง, ไอเท็มของเกมใช้ตาราง ICONS (icons.js) ที่สร้างจากข้อมูลมาตรฐานของเกม
 function iconPath(typeId) {
   const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
   if (ns === "cuff") return `textures/items/${name}`;
-  if (BLOCK_ICON[name]) return `textures/blocks/${BLOCK_ICON[name]}`;
-  return `textures/items/${name}`;
+  return ICONS[name] || `textures/items/${name}`;
 }
 const ARMOR_SLOTS = [
   [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
@@ -1082,7 +1071,7 @@ const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId 
 function startFrisk(p, target) {
   if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
   if (arrests.has(p.id) || workerOf.has(p.id) || isSearching(p.id)) return actionbar(p, "§cคุณกำลังทำอย่างอื่นอยู่");
-  if (!captives.has(target.id)) return actionbar(p, `§c${target.name} ไม่ได้ถูกจับอยู่ จึงค้นตัวไม่ได้`);
+  if (target.id === p.id) return;
   if (frisks.has(target.id)) return actionbar(p, "§cมีคนกำลังค้นตัวคนนี้อยู่");
   if (p.dimension.id !== target.dimension.id || dist(p.location, target.location) > CFG.ACTION_RANGE) {
     return actionbar(p, `§cเข้าใกล้ ${target.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
@@ -1105,7 +1094,7 @@ function tickFrisks() {
   const now = system.currentTick;
   for (const [tid, f] of [...frisks]) {
     const t = getPlayer(tid), s = getPlayer(f.searcherId);
-    if (!t || !s || !captives.has(tid)) { frisks.delete(tid); continue; }
+    if (!t || !s) { frisks.delete(tid); continue; }
     if (stuns.has(f.searcherId)) { cancelFrisk(tid, "ถูกช็อต"); continue; }
     if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE) { cancelFrisk(tid, "ห่างเกิน 2.5 บล็อก"); continue; }
     if (now - f.start > 5 && (s.isSneaking || t.isSneaking)) { cancelFrisk(tid, s.isSneaking ? "ยกเลิกเอง" : "ผู้ถูกจับยกเลิก (ย่อตัว)"); continue; }
@@ -1127,13 +1116,14 @@ function tickFrisks() {
 }
 
 function openFrisk(p, target, tries) {
-  if (!captives.has(target.id)) return;
+  if (!getPlayer(target.id)) return;
   const entries = friskEntries(target);
   const c = captives.get(target.id);
+  const cuffInfo = c ? ` (กุญแจมือ ${Math.ceil(c.hp)}%)` : "";
   const form = new ActionFormData().title(`ค้นตัว ${target.name}`);
   form.body(entries.length
-    ? `§7พบของ ${entries.length} รายการ (กุญแจมือ ${Math.ceil(c.hp)}%)${CFG.FRISK_CONFISCATE ? "\n§7แตะรายการเพื่อยึด" : ""}`
-    : `§7ไม่พบของใดๆ (กุญแจมือ ${Math.ceil(c.hp)}%)`);
+    ? `§7พบของ ${entries.length} รายการ${cuffInfo}${CFG.FRISK_CONFISCATE ? "\n§7แตะรายการเพื่อยึด" : ""}`
+    : `§7ไม่พบของใดๆ${cuffInfo}`);
   for (const e of entries) form.button(e.label, e.icon);
   form.button("§cปิด");
   form.show(p).then((res) => {
@@ -1143,7 +1133,7 @@ function openFrisk(p, target, tries) {
     }
     const i = res.selection;
     if (i === undefined || i >= entries.length) return;
-    if (!CFG.FRISK_CONFISCATE || !captives.has(target.id) || dist(p.location, target.location) > CFG.ACTION_RANGE + 2) return;
+    if (!CFG.FRISK_CONFISCATE || !getPlayer(target.id) || p.dimension.id !== target.dimension.id || dist(p.location, target.location) > CFG.ACTION_RANGE + 2) return;
     const taken = entries[i].take();
     if (taken) {
       giveKey(p, taken);
@@ -1418,7 +1408,7 @@ function tickPrompts() {
     if (isGlove(held)) {
       if (isSearching(p.id)) continue;
       const tt = aimedPlayer(p);
-      if (tt && captives.has(tt.id)) {
+      if (tt) {
         if (frisks.has(tt.id)) actionbar(p, `§7มีคนกำลังค้นตัว ${tt.name} อยู่`);
         else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อค้นตัว (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
         else actionbar(p, `§e[คลิกขวา] ค้นตัว §f${tt.name}`);
