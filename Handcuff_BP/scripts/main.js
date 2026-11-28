@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v11";
+const VERSION = "v12";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -21,7 +21,6 @@ const CFG = {
   TASER_SPEED: 1.4,      // ความเร็วหัวช็อต (บล็อก/tick)
   WIRE_MAX: 20,          // สายช็อตยาวสุด เกินนี้สายขาด
   CHAIN_LENGTHS: [3, 2, 1], // ความยาวโซ่ (บล็อก) — ผู้ล่ามกดย่อเพื่อสลับ 3 → 2 → 1 → 3 …
-  CHAIN_HARD: 0.25,      // โซ่ยืดเกินความยาวได้ไม่เกินนี้ (ตึงที่ระยะโซ่พอดี)
   CHAIN_BREAK: 20,       // ห่างเกินนี้โซ่ขาด
   CANISTER_FUSE: 30,     // ตกพื้นแล้วรอ 1.5 วินาทีก่อนปล่อยไฟ
   CANISTER_RADIUS: 4,    // รัศมีช็อตของกระป๋อง (บล็อก)
@@ -788,14 +787,11 @@ function drawChain(dim, a, b, ch, L, now) {
   }
 }
 
+// ดึงด้วยแรงผลัก (เดินจริง ไม่วาร์ป) — รองรับ API ทั้งแบบเก่า (dx,dz,แรง,แรงแนวตั้ง) และแบบใหม่ (เวกเตอร์)
 function pullToward(c, ch, dx, dz, strength) {
-  if (!ch.fb) {
-    try { c.applyKnockback(dx, dz, strength, 0); return; } catch { ch.fb = true; }
-  }
-  // สำรอง: ก้าวเล็กๆ ต่อ tick (ไม่ทะลุบล็อก) ใช้เมื่อ applyKnockback ใช้ไม่ได้/ไม่ขยับ
-  const s = strength * 1.6;
-  const l = c.location;
-  run(c, `tp @s ${(l.x + dx * s).toFixed(3)} ${l.y.toFixed(3)} ${(l.z + dz * s).toFixed(3)} ~ ~ true`);
+  try { c.applyKnockback(dx, dz, strength, 0); return true; } catch {}
+  try { c.applyKnockback({ x: dx * strength, z: dz * strength }, 0); return true; } catch {}
+  return false;
 }
 
 function tickChains() {
@@ -821,19 +817,20 @@ function tickChains() {
     drawChain(c.dimension, { x: lp.x, y: lp.y + 0.9, z: lp.z }, { x: cp.x, y: cp.y + 0.9, z: cp.z }, ch, L, now);
     if (now % 15 === 0) animChain(l);
     if (d > L) {
-      // 1) แรงดึงแบบเดินตาม: แรงขึ้นกับความเร็วของผู้ล่าม — เราเดินเร็ว คนถูกล่ามก็เดินเร็วตาม
-      let sp = 0;
+      // แรงดึงแบบควบคุมป้อนกลับ: อยากให้ผู้ถูกล่ามเดินด้วยความเร็วเท่าผู้ล่าม + เร่งเพิ่มตามที่โซ่ยืดเกิน
+      // แล้วปรับแรงตามความเร็วจริงของเขาจนตามทัน (เดินเร็ว/วิ่ง เขาก็ตามเร็ว) — ไม่มีการวาร์ปเลย
+      const ux = dx / d, uz = dz / d;
+      let sp = 0, cv = 0;
       try { const v = l.getVelocity(); sp = Math.hypot(v.x, v.z); } catch {}
-      const strength = Math.min(0.45, 0.06 + (d - L) * 0.25 + sp * 0.9);
-      pullToward(c, ch, dx / d, dz / d, strength);
-      // 2) ตัวล็อกความยาวโซ่: โซ่ยืดเกินความยาวไม่ได้ ส่วนที่เกิน (เกิน CHAIN_HARD) จะถูกดึงกลับทันที
-      const excess = d - (L + CFG.CHAIN_HARD);
-      if (excess > 0) {
-        const k = excess / d, l2 = c.location;
-        run(c, `tp @s ${(l2.x + dx * k).toFixed(3)} ${l2.y.toFixed(3)} ${(l2.z + dz * k).toFixed(3)} ~ ~ true`);
+      try { const v = c.getVelocity(); cv = v.x * ux + v.z * uz; } catch {}
+      const want = sp + (d - L) * 0.4;
+      ch.pull = Math.max(0, Math.min(0.6, (ch.pull || 0) + (want - cv) * 0.6));
+      if (!pullToward(c, ch, ux, uz, ch.pull) && !ch.warned) {
+        ch.warned = true;
+        actionbar(l, "§cเวอร์ชันเกมนี้ดึงผู้เล่นด้วยแรงผลักไม่ได้");
       }
       if (now % 20 === 0) run(c, "playsound armor.equip_chain @a ~ ~ ~ 0.4 0.8");
-    }
+    } else { ch.pull = 0; }
   }
 }
 
