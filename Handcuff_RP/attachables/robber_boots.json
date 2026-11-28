@@ -1,5 +1,5 @@
 {
-  "format_version": "1.10.0",
+  "format_version": "1.8.0",
   "minecraft:attachable": {
     "description": {
       "identifier": "cuff:robber_boots",
@@ -9,16 +9,16 @@
       },
       "textures": {
         "default": "textures/models/armor/robber_1",
-        "enchanted": "textures/misc/enchanted_item_glint"
+        "enchanted": "textures/misc/enchanted_actor_glint"
       },
       "geometry": {
-        "default": "geometry.humanoid.armor.boots"
+        "default": "geometry.cuff.uniform.boots"
       },
       "scripts": {
         "parent_setup": "variable.boot_layer_visible = 0.0;"
       },
       "render_controllers": [
-        "controller.render.item_default"
+        "controller.render.armor"
       ]
     }
   }

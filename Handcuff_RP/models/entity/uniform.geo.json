@@ -1,0 +1,166 @@
+{
+  "format_version": "1.8.0",
+  "geometry.cuff.uniform1:geometry.zombie": {
+    "visible_bounds_width": 2,
+    "visible_bounds_height": 2,
+    "visible_bounds_offset": [
+      0,
+      1,
+      0
+    ],
+    "bones": [
+      {
+        "name": "head",
+        "inflate": 0.6
+      },
+      {
+        "name": "hat",
+        "inflate": 0.9,
+        "neverRender": false
+      },
+      {
+        "name": "body",
+        "inflate": 0.4
+      },
+      {
+        "name": "rightArm",
+        "inflate": 0.35
+      },
+      {
+        "name": "leftArm",
+        "inflate": 0.35
+      },
+      {
+        "name": "rightLeg",
+        "inflate": 0.35
+      },
+      {
+        "name": "leftLeg",
+        "inflate": 0.35
+      }
+    ]
+  },
+  "geometry.cuff.uniform2:geometry.zombie": {
+    "visible_bounds_width": 2,
+    "visible_bounds_height": 2,
+    "visible_bounds_offset": [
+      0,
+      1,
+      0
+    ],
+    "bones": [
+      {
+        "name": "head",
+        "inflate": 0.5
+      },
+      {
+        "name": "body",
+        "inflate": 0.3
+      },
+      {
+        "name": "rightArm",
+        "inflate": 0.3
+      },
+      {
+        "name": "leftArm",
+        "inflate": 0.3
+      },
+      {
+        "name": "rightLeg",
+        "inflate": 0.3
+      },
+      {
+        "name": "leftLeg",
+        "inflate": 0.3
+      }
+    ]
+  },
+  "geometry.cuff.uniform.helmet:geometry.cuff.uniform1": {
+    "bones": [
+      {
+        "name": "body",
+        "reset": true
+      },
+      {
+        "name": "rightArm",
+        "reset": true
+      },
+      {
+        "name": "leftArm",
+        "reset": true
+      },
+      {
+        "name": "rightLeg",
+        "reset": true
+      },
+      {
+        "name": "leftLeg",
+        "reset": true
+      }
+    ]
+  },
+  "geometry.cuff.uniform.chestplate:geometry.cuff.uniform1": {
+    "bones": [
+      {
+        "name": "head",
+        "reset": true
+      },
+      {
+        "name": "hat",
+        "reset": true
+      },
+      {
+        "name": "rightLeg",
+        "reset": true
+      },
+      {
+        "name": "leftLeg",
+        "reset": true
+      }
+    ]
+  },
+  "geometry.cuff.uniform.leggings:geometry.cuff.uniform2": {
+    "bones": [
+      {
+        "name": "head",
+        "reset": true
+      },
+      {
+        "name": "hat",
+        "reset": true
+      },
+      {
+        "name": "rightArm",
+        "reset": true
+      },
+      {
+        "name": "leftArm",
+        "reset": true
+      }
+    ]
+  },
+  "geometry.cuff.uniform.boots:geometry.cuff.uniform1": {
+    "bones": [
+      {
+        "name": "head",
+        "reset": true
+      },
+      {
+        "name": "hat",
+        "reset": true
+      },
+      {
+        "name": "body",
+        "reset": true
+      },
+      {
+        "name": "rightArm",
+        "reset": true
+      },
+      {
+        "name": "leftArm",
+        "reset": true
+      }
+    ]
+  }
+}
