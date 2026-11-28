@@ -31,6 +31,9 @@
     },
     "cuff_canister": {
       "textures": "textures/items/stun_canister"
+    },
+    "cuff_baton": {
+      "textures": "textures/items/stun_baton"
     }
   }
 }
