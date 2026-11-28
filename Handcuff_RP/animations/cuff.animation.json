@@ -161,6 +161,19 @@
           ]
         }
       }
+    },
+    "animation.cuff.chain_hold": {
+      "loop": false,
+      "animation_length": 1.0,
+      "bones": {
+        "rightarm": {
+          "rotation": [
+            "return (-38.0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-12.0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (4.0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        }
+      }
     }
   }
 }

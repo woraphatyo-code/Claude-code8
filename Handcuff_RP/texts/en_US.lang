@@ -14,3 +14,7 @@ item.cuff:taser_3=Stun Gun Mk.3 (15s)
 item.cuff:taser_3.name=Stun Gun Mk.3 (15s)
 item.cuff:broken_handcuffs=Broken Handcuffs
 item.cuff:broken_handcuffs.name=Broken Handcuffs
+item.cuff:chain=Handcuff Chain
+item.cuff:chain.name=Handcuff Chain
+item.cuff:stun_canister=Stun Canister (7s)
+item.cuff:stun_canister.name=Stun Canister (7s)

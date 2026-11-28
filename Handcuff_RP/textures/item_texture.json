@@ -25,6 +25,12 @@
     },
     "cuff_broken": {
       "textures": "textures/items/broken_handcuffs"
+    },
+    "cuff_chain": {
+      "textures": "textures/items/chain"
+    },
+    "cuff_canister": {
+      "textures": "textures/items/stun_canister"
     }
   }
 }

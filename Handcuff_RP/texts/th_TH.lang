@@ -14,3 +14,7 @@ item.cuff:taser_3=ปืนช็อตไฟฟ้า Mk.3 (15 วิ)
 item.cuff:taser_3.name=ปืนช็อตไฟฟ้า Mk.3 (15 วิ)
 item.cuff:broken_handcuffs=กุญแจมือที่พังแล้ว
 item.cuff:broken_handcuffs.name=กุญแจมือที่พังแล้ว
+item.cuff:chain=โซ่ล่ามกุญแจมือ
+item.cuff:chain.name=โซ่ล่ามกุญแจมือ
+item.cuff:stun_canister=กระป๋องช็อตไฟฟ้า (7 วิ)
+item.cuff:stun_canister.name=กระป๋องช็อตไฟฟ้า (7 วิ)
