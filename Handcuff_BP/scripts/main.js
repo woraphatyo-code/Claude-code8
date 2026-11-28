@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v15";
+const VERSION = "v16";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -165,9 +165,17 @@ function hasKey(p, targetId) {
   for (const s of slotsOf(p)) if (keyTarget(s.item) === targetId) return true;
   return false;
 }
-function removeAllKeys(targetId) {
+// กุญแจธรรมดา: ไม่ผูกกับใคร (ไม่มี id ใน lore) ไขอะไรไม่ได้
+function plainKey() {
+  const k = new ItemStack(KEY_ID, 1);
+  k.nameTag = "§7กุญแจธรรมดา";
+  k.setLore(["§8กุญแจมือที่ผูกไว้ถูกพังไปแล้ว", "§8ไขอะไรไม่ได้อีก"]);
+  return k;
+}
+// convert = true: กุญแจในกระเป๋าของใครก็ตามไม่หาย แต่กลายเป็นกุญแจธรรมดา (ใช้ตอนกุญแจมือถูกพัง/แหก)
+function removeAllKeys(targetId, convert = false) {
   for (const p of world.getAllPlayers()) {
-    for (const s of [...slotsOf(p)]) if (keyTarget(s.item) === targetId) s.set(undefined);
+    for (const s of [...slotsOf(p)]) if (keyTarget(s.item) === targetId) s.set(convert ? plainKey() : undefined);
   }
   for (const dimId of ["overworld", "nether", "the_end"]) {
     try {
@@ -323,7 +331,7 @@ function release(targetId, releaser, escaped = false) {
     }
   }
   const holders = world.getAllPlayers().filter((p) => hasKey(p, targetId));
-  removeAllKeys(targetId);
+  removeAllKeys(targetId, escaped);
 
   // ตำรวจทำท่าปลดกุญแจ -> มือคนถูกปล่อยค่อยๆ กลับมาเอง (ไม่วาร์ป)
   if (releaser) animPolice(releaser);
@@ -339,7 +347,7 @@ function release(targetId, releaser, escaped = false) {
   for (const h of holders) {
     if (releaser && h.id === releaser.id) continue;
     if (h.id === targetId) continue;
-    say(h, `§e${c.name} ถูกปล่อยแล้ว`);
+    say(h, escaped ? `§e${c.name} แหกกุญแจมือหลุดแล้ว — กุญแจของคุณกลายเป็นกุญแจธรรมดา` : `§e${c.name} ถูกปล่อยแล้ว`);
   }
   if (releaser) say(releaser, `§aคุณได้ปล่อยผู้เล่น ${c.name} แล้ว`);
 }
