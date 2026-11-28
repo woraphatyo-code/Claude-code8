@@ -1,9 +1,9 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
-import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
+import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v24";
+const VERSION = "v25";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -1046,8 +1046,18 @@ function friskEntries(target) {
       if (!it) continue;
       out.push({
         icon: iconPath(it.typeId),
+        name: itemLabel(it),
         label: `§f${itemLabel(it)} §7x${it.amount}\n§8${i < 9 ? "แถบถือของ ช่อง " + (i + 1) : "กระเป๋า"}`,
-        take: () => { const cur = inv.getItem(i); if (!cur || cur.typeId !== it.typeId) return undefined; inv.setItem(i, undefined); return cur; },
+        amount: it.amount,
+        take: (n) => {
+          const cur = inv.getItem(i);
+          if (!cur || cur.typeId !== it.typeId) return undefined;
+          const k = Math.max(1, Math.min(n ?? cur.amount, cur.amount));
+          if (k >= cur.amount) { inv.setItem(i, undefined); return cur; }
+          const out = cur.clone(); out.amount = k;
+          cur.amount -= k; inv.setItem(i, cur);
+          return out;
+        },
       });
     }
   } catch {}
@@ -1058,7 +1068,9 @@ function friskEntries(target) {
       if (!it) continue;
       out.push({
         icon: iconPath(it.typeId),
+        name: itemLabel(it),
         label: `§f${itemLabel(it)} §7x${it.amount}\n§8สวมอยู่: ${name}`,
+        amount: 1,
         take: () => { const cur = eq.getEquipment(slot); if (!cur || cur.typeId !== it.typeId) return undefined; eq.setEquipment(slot, undefined); return cur; },
       });
     }
@@ -1122,7 +1134,7 @@ function openFrisk(p, target, tries) {
   const cuffInfo = c ? ` (กุญแจมือ ${Math.ceil(c.hp)}%)` : "";
   const form = new ActionFormData().title(`ค้นตัว ${target.name}`);
   form.body(entries.length
-    ? `§7พบของ ${entries.length} รายการ${cuffInfo}${CFG.FRISK_CONFISCATE ? "\n§7แตะรายการเพื่อยึด" : ""}`
+    ? `§7พบของ ${entries.length} รายการ${cuffInfo}${CFG.FRISK_CONFISCATE ? "\n§7แตะรายการเพื่อยึด (เลือกจำนวนได้)" : ""}`
     : `§7ไม่พบของใดๆ${cuffInfo}`);
   for (const e of entries) form.button(e.label, e.icon);
   form.button("§cปิด");
@@ -1134,14 +1146,35 @@ function openFrisk(p, target, tries) {
     const i = res.selection;
     if (i === undefined || i >= entries.length) return;
     if (!CFG.FRISK_CONFISCATE || !getPlayer(target.id) || p.dimension.id !== target.dimension.id || dist(p.location, target.location) > CFG.ACTION_RANGE + 2) return;
-    const taken = entries[i].take();
-    if (taken) {
-      giveKey(p, taken);
-      run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
-      actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
-      try { target.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+    const e = entries[i];
+    const doTake = (n) => {
+      const taken = e.take(n);
+      if (taken) {
+        giveKey(p, taken);
+        run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
+        actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
+        try { target.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+      }
+      openFrisk(p, target, 0);
+    };
+    if (e.amount > 1) askQuantity(p, target, e, doTake, 0);
+    else doTake(1);
+  }).catch(() => {});
+}
+
+// เลือกจำนวนที่จะยึด (สไลเดอร์ 1..จำนวนที่มี, ค่าเริ่มต้น = ทั้งหมด) ปิด/ยกเลิก = กลับไปหน้ารายการ
+function askQuantity(p, target, e, done, tries) {
+  const max = e.amount;
+  const form = new ModalFormData().title(`ยึด ${e.name}`);
+  form.slider(`จำนวนที่จะยึด (มีอยู่ ${max})`, 1, max, 1, max);
+  form.show(p).then((res) => {
+    if (res.canceled) {
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => askQuantity(p, target, e, done, tries + 1), 10);
+      else openFrisk(p, target, 0);
+      return;
     }
-    openFrisk(p, target, 0);
+    const n = Math.max(1, Math.min(max, Math.round(Number(res.formValues && res.formValues[0]) || max)));
+    done(n);
   }).catch(() => {});
 }
 
