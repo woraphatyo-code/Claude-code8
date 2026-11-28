@@ -100,6 +100,67 @@
           ]
         }
       }
+    },
+    "animation.cuff.taser_fire": {
+      "loop": false,
+      "animation_length": 0.75,
+      "bones": {
+        "rightarm": {
+          "rotation": [
+            "t.p = math.min(math.clamp(query.anim_time / 0.1, 0.0, 1.0), math.clamp((0.75 - query.anim_time) / 0.2, 0.0, 1.0)); t.f = t.p * t.p * (3.0 - 2.0 * t.p); return ((-90.0 + query.target_x_rotation - 16.0 * math.clamp(1.0 - query.anim_time / 0.18, 0.0, 1.0)) - this) * t.f * (variable.is_first_person ? 0.0 : 1.0);",
+            "t.p = math.min(math.clamp(query.anim_time / 0.1, 0.0, 1.0), math.clamp((0.75 - query.anim_time) / 0.2, 0.0, 1.0)); t.f = t.p * t.p * (3.0 - 2.0 * t.p); return (-6.0 - this) * t.f * (variable.is_first_person ? 0.0 : 1.0);",
+            "t.p = math.min(math.clamp(query.anim_time / 0.1, 0.0, 1.0), math.clamp((0.75 - query.anim_time) / 0.2, 0.0, 1.0)); t.f = t.p * t.p * (3.0 - 2.0 * t.p); return (0.0 - this) * t.f * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "t.p = math.min(math.clamp(query.anim_time / 0.1, 0.0, 1.0), math.clamp((0.75 - query.anim_time) / 0.2, 0.0, 1.0)); t.f = t.p * t.p * (3.0 - 2.0 * t.p); return ((-82.0 + query.target_x_rotation - 16.0 * math.clamp(1.0 - query.anim_time / 0.18, 0.0, 1.0) * 0.5) - this) * t.f * (variable.is_first_person ? 0.0 : 1.0);",
+            "t.p = math.min(math.clamp(query.anim_time / 0.1, 0.0, 1.0), math.clamp((0.75 - query.anim_time) / 0.2, 0.0, 1.0)); t.f = t.p * t.p * (3.0 - 2.0 * t.p); return (24.0 - this) * t.f * (variable.is_first_person ? 0.0 : 1.0);",
+            "t.p = math.min(math.clamp(query.anim_time / 0.1, 0.0, 1.0), math.clamp((0.75 - query.anim_time) / 0.2, 0.0, 1.0)); t.f = t.p * t.p * (3.0 - 2.0 * t.p); return (0.0 - this) * t.f * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        }
+      }
+    },
+    "animation.cuff.stunned": {
+      "loop": false,
+      "animation_length": 0.8,
+      "bones": {
+        "rightarm": {
+          "rotation": [
+            "return (-35 + math.random(-28, 28) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-18, 18) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-18 + math.random(-22, 22) - this) * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        },
+        "leftarm": {
+          "rotation": [
+            "return (-35 + math.random(-28, 28) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-18, 18) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (18 + math.random(-22, 22) - this) * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        },
+        "rightleg": {
+          "rotation": [
+            "return (0 + math.random(-22, 22) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-6, 6) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-6, 6) - this) * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        },
+        "leftleg": {
+          "rotation": [
+            "return (0 + math.random(-22, 22) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-6, 6) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-6, 6) - this) * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        },
+        "head": {
+          "rotation": [
+            "return (0 + math.random(-14, 14) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-16, 16) - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (0 + math.random(-10, 10) - this) * (variable.is_first_person ? 0.0 : 1.0);"
+          ]
+        }
+      }
     }
   }
 }

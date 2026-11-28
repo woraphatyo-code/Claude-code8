@@ -13,6 +13,18 @@
     },
     "cuff_wrench": {
       "textures": "textures/items/tension_wrench"
+    },
+    "cuff_taser_1": {
+      "textures": "textures/items/taser_1"
+    },
+    "cuff_taser_2": {
+      "textures": "textures/items/taser_2"
+    },
+    "cuff_taser_3": {
+      "textures": "textures/items/taser_3"
+    },
+    "cuff_broken": {
+      "textures": "textures/items/broken_handcuffs"
     }
   }
 }

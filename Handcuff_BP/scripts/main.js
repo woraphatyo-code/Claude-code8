@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v7";
+const VERSION = "v8";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -16,11 +16,16 @@ const CFG = {
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   COST_MISS: 1,          // ... และต่อการพลาด (ของทนสูงสุด 30)
+  TASER_RANGE: 15,       // ระยะยิงปืนช็อต (บล็อก)
+  TASER_SPEED: 1.4,      // ความเร็วหัวช็อต (บล็อก/tick)
+  WIRE_MAX: 20,          // สายช็อตยาวสุด เกินนี้สายขาด
+  BROKEN_LIFETIME: 600,  // กุญแจมือที่พังตกอยู่บนพื้น 30 วินาที (tick)
 };
 const CUFF_ID = "cuff:handcuffs";
 const KEY_ID = "cuff:handcuff_key";
 const PICK_ID = "cuff:lockpick";
 const WRENCH_ID = "cuff:tension_wrench"; // ประแจซ่อมกุญแจมือ (คง id เดิมไว้เพื่อให้ของเก่าในโลกไม่หาย)
+const BROKEN_ID = "cuff:broken_handcuffs";
 const TAG_MARK = "§8[§aกุญแจ§8]";
 const KEY_LORE = "§8id:";
 const PROP = "cuff:captives";
@@ -32,6 +37,8 @@ const ANIM = {
   out: "animation.cuff.hands_behind_out",   // มือค่อยๆ กลับมาเอง
   police: "animation.cuff.police_cuff",     // ท่าตำรวจใส่/ปลดกุญแจมือ
   pick: "animation.cuff.picking",           // มือสั่นขณะงัดกุญแจ
+  taser: "animation.cuff.taser_fire",       // ท่ายกปืนช็อตเล็งและยิง
+  stun: "animation.cuff.stunned",           // ท่าชักกระตุกตอนโดนช็อต
 };
 
 let DEBUG = false;
@@ -200,10 +207,45 @@ function cancelArrest(captorId, reason) {
   if (t) actionbar(t, "§aคุณหลุดแล้ว!");
 }
 
+// ใช้กุญแจมือแล้วหายไปจากมือ (ได้คืนเมื่อปลดด้วยกุญแจไข)
+function consumeHeld(p, typeId) {
+  try {
+    const inv = p.getComponent("minecraft:inventory").container;
+    const slot = p.selectedSlotIndex;
+    const it = inv.getItem(slot);
+    if (it && it.typeId === typeId) { inv.setItem(slot, undefined); return true; }
+  } catch {}
+  return false;
+}
+
+// กุญแจมือที่ถูกพัง: ไม่ได้คืน — ชิ้นส่วนกระเด็นตกพื้นอยู่ 30 วินาที
+function dropBroken(t) {
+  const l = t.location;
+  const dim = t.dimension;
+  for (let i = 0; i < 8; i++) spark(dim, { x: l.x + (Math.random() - 0.5) * 0.8, y: l.y + 0.8 + Math.random() * 0.6, z: l.z + (Math.random() - 0.5) * 0.8 }, "minecraft:crit_particle");
+  spark(dim, { x: l.x, y: l.y + 1, z: l.z }, "minecraft:basic_smoke_particle");
+  try {
+    const it = new ItemStack(BROKEN_ID, 1);
+    it.nameTag = "§7กุญแจมือที่พังแล้ว";
+    const e = dim.spawnItem(it, { x: l.x, y: l.y + 1.2, z: l.z });
+    try { e.applyImpulse({ x: (Math.random() - 0.5) * 0.2, y: 0.3, z: (Math.random() - 0.5) * 0.2 }); } catch {}
+    system.runTimeout(() => { // ตกกระทบพื้น
+      try { dim.playSound("random.anvil_land", e.location, { volume: 0.4, pitch: 1.9 }); } catch {}
+      try { spark(dim, e.location, "minecraft:crit_particle"); } catch {}
+    }, 12);
+    system.runTimeout(() => {
+      try {
+        const v = typeof e.isValid === "function" ? e.isValid() : e.isValid;
+        if (v) { spark(dim, e.location, "minecraft:basic_smoke_particle"); e.remove(); }
+      } catch {}
+    }, CFG.BROKEN_LIFETIME);
+  } catch {}
+}
+
 function capture(captor, target) {
   arrests.delete(captor.id);
   const now = system.currentTick;
-  captives.set(target.id, { captorId: captor.id, captorName: captor.name, name: target.name, animReady: now + 30, hp: 100, tag: baseTag(target) });
+  captives.set(target.id, { captorId: captor.id, captorName: captor.name, name: target.name, animReady: now + 30, hp: 100, tag: baseTag(target), cuff: consumeHeld(captor, CUFF_ID) });
   save();
   updateTag(target.id);
 
@@ -226,7 +268,7 @@ function capture(captor, target) {
 
   giveKey(captor, makeKey(target.name, target.id));
   say(target, "§cคุณถูกจับ");
-  say(captor, `§aคุณจับกุม ${target.name} แล้ว`);
+  say(captor, `§aคุณจับกุม ${target.name} แล้ว (กุญแจมือจะได้คืนเมื่อปลดด้วยกุญแจไข)`);
 }
 
 // เสียงตอนปล่อยตัว: ปกติ = ไขกุญแจ, escaped = แหกเอง (เสียงเหล็กหัก/สะบัด)
@@ -253,6 +295,17 @@ function release(targetId, releaser, escaped = false) {
   const sndTarget = getPlayer(targetId);
   if (sndTarget) { releaseSounds(sndTarget, releaser, escaped); restoreTag(sndTarget, c); }
 
+  if (c.cuff) {
+    if (escaped) {
+      if (sndTarget) dropBroken(sndTarget);
+    } else {
+      const r = releaser || getPlayer(c.captorId);
+      if (r) {
+        giveKey(r, new ItemStack(CUFF_ID, 1));
+        try { r.sendMessage("§aได้รับกุญแจมือคืนแล้ว"); } catch {}
+      }
+    }
+  }
   const holders = world.getAllPlayers().filter((p) => hasKey(p, targetId));
   removeAllKeys(targetId);
 
@@ -359,7 +412,7 @@ function startWork(worker, target, mode) {
   } else {
     const verb = mode === "repair" ? "ซ่อม" : "พัง";
     try { worker.sendMessage(`§eเริ่ม${verb}กุญแจมือของ ${target.name} — คลิกขวาเมื่อเข็มอยู่ในช่องเขียว (ย่อตัว/Shift = ยกเลิก)`); } catch {}
-    try { target.sendMessage(`§e${worker.name} กำลัง${verb}กุญแจมือของคุณ! (คลิกขวาเพื่อยกเลิก)`); } catch {}
+    try { target.sendMessage(`§e${worker.name} กำลัง${verb}กุญแจมือของคุณ! (คลิกขวา/ย่อตัวเพื่อยกเลิก)`); } catch {}
   }
 }
 
@@ -417,10 +470,12 @@ function attempt(s, actor) {
 function handleClick(p, item, hint) {
   const tool = isTool(item) ? item.typeId : undefined;
   const isCap = captives.has(p.id);
-  if (!isCap && !tool && !workerOf.has(p.id)) return false;
+  const gun = isTaser(item);
+  if (!isCap && !tool && !gun && !workerOf.has(p.id)) return false;
   const now = system.currentTick;
   if (now - (lastClick.get(p.id) ?? -99) < 3) return true; // อีเวนต์เดียวกันที่เด้งมาหลายทาง
   lastClick.set(p.id, now);
+  if (gun) { fireTaser(p, item); return true; }
 
   if (isCap) {
     const s = works.get(p.id);
@@ -453,6 +508,8 @@ function tickWorks() {
     const held = mainHand(w);
     if (!held || held.typeId !== MODE_TOOL[s.mode]) { cancelWork(tid, "เก็บอุปกรณ์"); continue; }
     if (w.isSneaking && now - s.started > 6) { cancelWork(tid, "ยกเลิกเอง"); continue; }
+    if (s.mode !== "self" && t.isSneaking && now - s.started > 6) { cancelWork(tid, "ผู้ถูกจับยกเลิก (ย่อตัว)"); continue; }
+    if (stuns.has(s.workerId)) { cancelWork(tid, "ถูกช็อต"); continue; }
     if (s.mode !== "self" && (w.dimension.id !== t.dimension.id || dist(w.location, t.location) > CFG.REACH + 2)) {
       cancelWork(tid, "อยู่ไกลเกินไป"); continue;
     }
@@ -483,6 +540,173 @@ safeSub(world.afterEvents, "entityHurt", ({ hurtEntity }) => {
     cancelWork(workerOf.get(hurtEntity.id), "เสียสมาธิ");
   }
 });
+
+// ===================== ปืนช็อตไฟฟ้า (3 ระดับ) =====================
+// คลิกขวา = ยิงหัวช็อตออกไปจริง (วิ่งทีละ tick พร้อมสายไฟลากกลับมาที่มือ) ชนผู้เล่น = ช็อตค้าง
+// คูลดาวน์แยกกันตามรุ่น (ยิงรุ่นหนึ่ง รุ่นอื่นยังยิงได้ทันที) และใช้ตัวแสดงคูลดาวน์ของเกมบนไอเท็มด้วย
+const TASERS = {
+  "cuff:taser_1": { tier: 1, label: "Mk.1", color: "§e", stun: 5, cd: 10 },
+  "cuff:taser_2": { tier: 2, label: "Mk.2", color: "§b", stun: 10, cd: 15 },
+  "cuff:taser_3": { tier: 3, label: "Mk.3", color: "§c", stun: 15, cd: 20 },
+};
+const isTaser = (item) => !!item && !!TASERS[item.typeId];
+/** targetId -> { until, shooterId, def, nextAnim } */
+const stuns = new Map();
+/** หัวช็อตที่กำลังบิน */
+const shots = [];
+const taserCd = new Map(); // `${playerId}:${typeId}` -> tick ที่ยิงได้อีกครั้ง
+const isLocked = (id) => captives.has(id) || stuns.has(id);
+
+const cooldownLeft = (p, typeId) => Math.max(0, (taserCd.get(`${p.id}:${typeId}`) ?? 0) - system.currentTick);
+const animTaser = (p) => playAnim(p, ANIM.taser, "query.all_animations_finished", "cuff_taser", 0.1);
+const animStun = (p) => playAnim(p, ANIM.stun, "query.all_animations_finished", "cuff_hands", 0.1);
+
+function spark(dim, pos, name = "minecraft:electric_spark_particle") {
+  try { dim.spawnParticle(name, pos); } catch {}
+}
+// ตำแหน่งปลายปืน (มือขวา ยื่นไปข้างหน้า)
+function handPos(p) {
+  const h = p.getHeadLocation(), d = p.getViewDirection();
+  return { x: h.x - d.z * 0.3 + d.x * 0.6, y: h.y - 0.25 + d.y * 0.6, z: h.z + d.x * 0.3 + d.z * 0.6 };
+}
+// สายไฟ: จุดอนุภาคเรียงจาก a ไป b (ห้อยลงเล็กน้อยให้ดูเป็นสาย)
+function drawWire(dim, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+  const len = Math.hypot(dx, dy, dz);
+  const n = Math.min(40, Math.max(2, Math.ceil(len / 0.55)));
+  const sag = Math.min(0.5, len * 0.035);
+  for (let i = 1; i < n; i++) {
+    const t = i / n;
+    spark(dim, { x: a.x + dx * t, y: a.y + dy * t - Math.sin(Math.PI * t) * sag, z: a.z + dz * t }, "minecraft:crit_particle");
+  }
+}
+
+function fireTaser(p, item) {
+  const def = TASERS[item.typeId];
+  if (isLocked(p.id)) return actionbar(p, "§cคุณใช้ปืนช็อตไม่ได้ในตอนนี้");
+  if (arrests.has(p.id) || workerOf.has(p.id)) return;
+  const left = cooldownLeft(p, item.typeId);
+  if (left > 0) {
+    run(p, "playsound random.click @s ~ ~ ~ 0.6 0.5");
+    return actionbar(p, `§cปืน ${def.label} กำลังชาร์จ... อีก ${Math.ceil(left / 20)} วิ`);
+  }
+  taserCd.set(`${p.id}:${item.typeId}`, system.currentTick + def.cd * 20);
+  try { item.getComponent("minecraft:cooldown")?.startCooldown(p); } catch {}
+
+  const origin = handPos(p), dir = p.getViewDirection();
+  shots.push({ shooterId: p.id, dim: p.dimension, pos: { ...origin }, dir: { x: dir.x, y: dir.y, z: dir.z }, travelled: 0, def });
+  animTaser(p);
+  run(p, "playsound random.bow @a ~ ~ ~ 0.8 1.9");
+  run(p, "playsound random.fizz @a ~ ~ ~ 0.7 2.0");
+  run(p, "camerashake add @s 0.06 0.12 positional");
+  for (let i = 0; i < 4; i++) spark(p.dimension, { x: origin.x + (Math.random() - 0.5) * 0.3, y: origin.y + (Math.random() - 0.5) * 0.3, z: origin.z + (Math.random() - 0.5) * 0.3 });
+  damageTool(p, item.typeId, 1); // ทน 50 นัด
+}
+
+function playerAt(s, pos) {
+  for (const o of world.getAllPlayers()) {
+    if (o.id === s.shooterId || o.dimension.id !== s.dim.id) continue;
+    const l = o.location;
+    if (Math.abs(pos.x - l.x) < 0.5 && Math.abs(pos.z - l.z) < 0.5 && pos.y > l.y - 0.1 && pos.y < l.y + 1.9) return o;
+  }
+  return undefined;
+}
+
+function tickShots() {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i];
+    const shooter = getPlayer(s.shooterId);
+    const SUB = 4, stepLen = CFG.TASER_SPEED / SUB;
+    let done = false;
+    for (let k = 0; k < SUB && !done; k++) {
+      s.pos.x += s.dir.x * stepLen; s.pos.y += s.dir.y * stepLen; s.pos.z += s.dir.z * stepLen;
+      s.travelled += stepLen;
+      const target = playerAt(s, s.pos);
+      if (target) { zapHit(shooter, target, s.def); done = true; break; }
+      let b;
+      try { b = s.dim.getBlock(s.pos); } catch {}
+      if (b && !b.isAir && !b.isLiquid) {
+        for (let j = 0; j < 5; j++) spark(s.dim, { x: s.pos.x, y: s.pos.y, z: s.pos.z });
+        try { s.dim.playSound("random.fizz", s.pos, { volume: 0.6, pitch: 1.6 }); } catch {}
+        done = true;
+      }
+      if (s.travelled >= CFG.TASER_RANGE) done = true;
+    }
+    // หัวช็อต + สายไฟที่ลากกลับมาที่มือผู้ยิง
+    spark(s.dim, s.pos);
+    spark(s.dim, s.pos, "minecraft:basic_smoke_particle");
+    if (shooter && shooter.dimension.id === s.dim.id && !done) drawWire(s.dim, handPos(shooter), s.pos);
+    if (done) shots.splice(i, 1);
+  }
+}
+
+function zapHit(shooter, target, def) {
+  if (stuns.has(target.id)) { if (shooter) actionbar(shooter, `§e${target.name} ถูกช็อตอยู่แล้ว`); return; }
+  const now = system.currentTick;
+  stuns.set(target.id, { until: now + def.stun * 20, shooterId: shooter ? shooter.id : undefined, def, nextAnim: now });
+  cancelArrest(target.id, "ถูกช็อต");
+  if (workerOf.has(target.id)) cancelWork(workerOf.get(target.id), "ถูกช็อต");
+  run(target, "playsound item.trident.thunder @a ~ ~ ~ 0.6 2.0");
+  run(target, "playsound random.fizz @a ~ ~ ~ 1 1.5");
+  run(target, "camerashake add @s 0.5 0.4 positional");
+  const l = target.location;
+  for (let i = 0; i < 10; i++) spark(target.dimension, { x: l.x + (Math.random() - 0.5), y: l.y + Math.random() * 1.8, z: l.z + (Math.random() - 0.5) });
+  say(target, `§e⚡ คุณถูกช็อตไฟฟ้า ${def.stun} วินาที!`);
+  if (shooter) say(shooter, `${def.color}⚡ ช็อต ${target.name} สำเร็จ (${def.stun} วิ)`);
+}
+
+function endStun(id, silent) {
+  const st = stuns.get(id);
+  if (!st) return;
+  stuns.delete(id);
+  const t = getPlayer(id);
+  if (!t) return;
+  for (const e of ["slowness", "weakness", "mining_fatigue", "jump_boost"]) { try { t.removeEffect(e); } catch {} }
+  if (captives.has(id)) {
+    try {
+      t.addEffect("slowness", 60, { amplifier: 1, showParticles: false });
+      t.addEffect("weakness", 60, { amplifier: 255, showParticles: false });
+      t.addEffect("mining_fatigue", 60, { amplifier: 4, showParticles: false });
+    } catch {}
+    animHold(t);
+  }
+  if (!silent) actionbar(t, "§aคุณหายช็อตแล้ว");
+}
+
+function tickStuns() {
+  const now = system.currentTick;
+  for (const [id, st] of [...stuns]) {
+    const t = getPlayer(id);
+    if (!t) { stuns.delete(id); continue; }
+    if (now >= st.until) { endStun(id); continue; }
+    const shooter = st.shooterId ? getPlayer(st.shooterId) : undefined;
+    const chest = { x: t.location.x, y: t.location.y + 1.0, z: t.location.z };
+    if (shooter && shooter.dimension.id === t.dimension.id) {
+      const hand = handPos(shooter);
+      if (dist(hand, chest) > CFG.WIRE_MAX) {
+        run(t, "playsound random.break @a ~ ~ ~ 0.6 1.8");
+        if (shooter) actionbar(shooter, "§cสายไฟช็อตขาด!");
+        endStun(id); continue;
+      }
+      if (now % 2 === 0) drawWire(t.dimension, hand, chest);
+    }
+    if (now % 10 === 0) {
+      try {
+        t.addEffect("slowness", 15, { amplifier: 255, showParticles: false });
+        t.addEffect("weakness", 15, { amplifier: 255, showParticles: false });
+        t.addEffect("mining_fatigue", 15, { amplifier: 4, showParticles: false });
+        t.addEffect("jump_boost", 15, { amplifier: 200, showParticles: false });
+      } catch {}
+    }
+    if (now % 3 === 0) {
+      for (let i = 0; i < 3; i++) spark(t.dimension, { x: chest.x + (Math.random() - 0.5) * 0.9, y: chest.y + (Math.random() - 0.7) * 1.6, z: chest.z + (Math.random() - 0.5) * 0.9 });
+    }
+    if (now % 8 === 0) run(t, `playsound random.fizz @a ~ ~ ~ 0.5 ${(1.4 + Math.random() * 0.8).toFixed(2)}`);
+    if (now % 6 === 0) run(t, "camerashake add @s 0.15 0.15 positional");
+    if (now >= st.nextAnim) { animStun(t); st.nextAnim = now + 16; }
+    if (now % 2 === 0) actionbar(t, `§e⚡ ช็อตไฟฟ้า... ขยับไม่ได้ §f${Math.ceil((st.until - now) / 20)}s`);
+  }
+}
 
 // ===================== ตัวกลางจัดการ "ใช้ไอเท็มกับผู้เล่น" =====================
 function useOnPlayer(p, target, item) {
@@ -536,32 +760,37 @@ safeSub(world.afterEvents, "entityHitEntity", (e) => {
 
 // คนถูกจับ: ทุบ/วาง/ใช้งานบล็อกไม่ได้ (หลายชั้น เพราะ beforeEvents.playerPlaceBlock ไม่มีใน API stable)
 safeSub(world.beforeEvents, "playerBreakBlock", (e) => {
-  if (captives.has(e.player.id)) e.cancel = true;
+  if (isLocked(e.player.id)) e.cancel = true;
 });
 safeSub(world.beforeEvents, "playerPlaceBlock", (e) => {
-  if (captives.has(e.player.id)) e.cancel = true;
+  if (isLocked(e.player.id)) e.cancel = true;
+});
+// ถูกช็อตอยู่ = ใช้ไอเท็มไม่ได้เลย
+safeSub(world.beforeEvents, "itemUse", (e) => {
+  const p = e.source;
+  if (p && stuns.has(p.id)) e.cancel = true;
 });
 // คลิกขวาที่บล็อกด้วยไอเท็ม (วางบล็อก/ใช้ของ) — ยกเลิก แล้วถ้าถือเหล็กงัดอยู่ให้นับเป็นการคลิกงัด
 safeSub(world.beforeEvents, "itemUseOn", (e) => {
   const p = e.source;
   if (!p || p.typeId !== "minecraft:player") return;
   const cap = captives.has(p.id);
-  if (cap) e.cancel = true;
+  if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item)) system.run(() => handleClick(p, item));
 });
 safeSub(world.beforeEvents, "playerInteractWithBlock", (e) => {
   const p = e.player;
   const cap = captives.has(p.id);
-  if (cap) e.cancel = true;
+  if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item)) system.run(() => handleClick(p, item));
 });
 // ชั้นสุดท้าย: ถ้าบล็อกหลุดมาวางได้ ให้ลบทิ้งและคืนของ
 safeSub(world.afterEvents, "playerPlaceBlock", (e) => {
   interrupt(e.player);
   const p = e.player;
-  if (!captives.has(p.id)) return;
+  if (!isLocked(p.id)) return;
   let refund;
   try { refund = e.block.getItemStack(1, true); } catch {}
   try { e.block.setType("minecraft:air"); } catch {}
@@ -577,10 +806,12 @@ safeSub(world.afterEvents, "entityDie", ({ deadEntity }) => {
   if (!deadEntity || deadEntity.typeId !== "minecraft:player") return;
   cancelArrest(deadEntity.id, "ผู้เล่นตาย");
   dropWorksOf(deadEntity.id);
+  endStun(deadEntity.id, true);
   if (captives.has(deadEntity.id)) release(deadEntity.id, undefined);
 });
 safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   dropWorksOf(playerId);
+  stuns.delete(playerId);
   arrests.delete(playerId);
   for (const [cid, a] of [...arrests]) if (a.targetId === playerId) arrests.delete(cid);
 });
@@ -614,6 +845,7 @@ function tickArrests() {
   for (const [captorId, a] of [...arrests]) {
     const captor = getPlayer(captorId), target = getPlayer(a.targetId);
     if (!captor || !target) { arrests.delete(captorId); continue; }
+    if (stuns.has(captorId)) { cancelArrest(captorId, "ถูกช็อต"); continue; }
     if (a.broken) { cancelArrest(captorId, "เป้าหมายทำบางอย่าง"); continue; }
     const held = mainHand(captor);
     if (!held || held.typeId !== CUFF_ID) { cancelArrest(captorId, "เก็บกุญแจมือ"); continue; }
@@ -646,7 +878,7 @@ function tickCaptives() {
     const t = getPlayer(id);
     if (!t) continue;
     const ws = works.get(id);
-    const beingWorked = !!ws && ws.mode !== "self";
+    const beingWorked = (!!ws && ws.mode !== "self") || stuns.has(id);
     if (effects) {
       try {
         if (!beingWorked) t.addEffect("slowness", 60, { amplifier: 1, showParticles: false });
@@ -658,12 +890,12 @@ function tickCaptives() {
       try { t.addEffect("slowness", 15, { amplifier: 4, showParticles: false }); } catch {}
     }
     // HUD เลือดกุญแจมือ (ข้างบนหลอดเวล) — ตอนงัดเอง tickWorks เป็นคนแสดงแทน
-    if (now % 2 === 0 && !(ws && ws.mode === "self")) {
+    if (now % 2 === 0 && !(ws && ws.mode === "self") && !stuns.has(id)) {
       const hp = `§aกุญแจมือ ${cuffBar(c.hp)} §f${Math.ceil(c.hp)}%`;
       if (beingWorked) {
         const w = getPlayer(ws.workerId);
         const verb = ws.mode === "repair" ? "ซ่อม" : "พัง";
-        actionbar(t, `§e${w ? w.name : "ใครบางคน"} กำลัง${verb}กุญแจมือคุณ §7(คลิกขวาเพื่อยกเลิก) ${hp}`);
+        actionbar(t, `§e${w ? w.name : "ใครบางคน"} กำลัง${verb}กุญแจมือคุณ §7(คลิกขวา/ย่อตัวเพื่อยกเลิก) ${hp}`);
       } else {
         const h = mainHand(t);
         actionbar(t, h && h.typeId === PICK_ID ? `${hp} §7[คลิกขวา] งัดกุญแจ` : hp);
@@ -676,9 +908,17 @@ function tickCaptives() {
 
 function tickPrompts() {
   for (const p of world.getAllPlayers()) {
-    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id)) continue;
+    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id)) continue;
     const held = mainHand(p);
     if (!held) continue;
+    if (isTaser(held)) {
+      const d = TASERS[held.typeId];
+      const left = cooldownLeft(p, held.typeId);
+      let dur = "";
+      try { const c = held.getComponent("minecraft:durability"); dur = ` §8| §7ทนเหลือ ${c.maxDurability - c.damage}`; } catch {}
+      actionbar(p, `${d.color}⚡ ${d.label} §7ช็อต ${d.stun}วิ §8| ${left > 0 ? `§cชาร์จ ${Math.ceil(left / 20)}วิ` : "§a[คลิกขวา] ยิง"}${dur}`);
+      continue;
+    }
     if (isTool(held)) {
       const tt = aimedPlayer(p);
       if (tt && captives.has(tt.id) && !works.has(tt.id)) {
@@ -705,6 +945,8 @@ system.runInterval(() => {
     tickArrests();
     tickCaptives();
     tickWorks();
+    tickShots();
+    tickStuns();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {
     console.warn(`[cuff] tick error: ${err}`);
