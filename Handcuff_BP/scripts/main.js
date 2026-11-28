@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v12";
+const VERSION = "v13";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {

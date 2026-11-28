@@ -3,15 +3,16 @@
 
 export const PICK = {
   BAR: 21,                          // ความยาวแถบ (ช่อง)
-  ZONE_W: [5, 4, 4, 3, 3, 2],       // ความกว้างช่องเขียวตามจำนวนครั้งที่ผ่านติดกัน (ยิ่งผ่านติดยิ่งยาก)
-  SPEED_BASE: 0.45,                 // ความเร็วเข็ม (ช่อง/tick)
-  SPEED_STEP: 0.07,                 // เร็วขึ้นต่อครั้งที่ผ่านติดกัน
+  ZONE_W: [3, 3, 2, 2, 2, 1],       // ความกว้างช่องเขียวตามจำนวนครั้งที่ผ่านติดกัน (ยิ่งผ่านติดยิ่งยาก)
+  SPEED_BASE: 0.6,                 // ความเร็วเข็ม (ช่อง/tick)
+  SPEED_STEP: 0.07,
+  SPEED_JITTER: 0.2,                // ความเร็วแต่ละรอบสุ่ม ±20% (เดาจังหวะยากขึ้น)                 // เร็วขึ้นต่อครั้งที่ผ่านติดกัน
   MAX_STREAK: 5,
   HARD_ZONE: -1,                    // โหมดงัดเอง (hard): ช่องแคบลง
   HARD_SPEED: 1.15,                 //                    และเข็มเร็วขึ้น
-  MISS_LOCK: 12,                    // พลาดแล้วคลิกไม่ได้ชั่วคราว (tick)
+  MISS_LOCK: 16,                    // พลาดแล้วคลิกไม่ได้ชั่วคราว (tick)
   HIT_LOCK: 4,                      // กันคลิกซ้ำหลังผ่าน (tick)
-  FLIP_CHANCE: 0.03,                // โอกาสเข็มกลับทิศกลางทาง (เมื่อ streak >= 3)
+  FLIP_CHANCE: 0.05,                // โอกาสเข็มกลับทิศกลางทาง (ต่อ tick เมื่อ streak >= 1)
 };
 
 export function newRound(s, rnd = Math.random) {
@@ -22,7 +23,7 @@ export function newRound(s, rnd = Math.random) {
   const margin = 2;
   const range = PICK.BAR - zw - margin * 2;
   s.zs = margin + Math.floor(rnd() * (range + 1));
-  s.speed = (PICK.SPEED_BASE + PICK.SPEED_STEP * Math.min(s.streak, PICK.MAX_STREAK)) * (s.hard ? PICK.HARD_SPEED : 1);
+  s.speed = (PICK.SPEED_BASE + PICK.SPEED_STEP * Math.min(s.streak, PICK.MAX_STREAK)) * (s.hard ? PICK.HARD_SPEED : 1) * (1 + (rnd() * 2 - 1) * PICK.SPEED_JITTER);
   s.pos = rnd() < 0.5 ? 0 : PICK.BAR - 1;
   s.dir = s.pos === 0 ? 1 : -1;
 }
@@ -35,7 +36,7 @@ export function newSession(rnd = Math.random, hard = false) {
 
 /** ขยับเข็ม 1 tick (เด้งชนขอบ) */
 export function step(s, rnd = Math.random) {
-  if (s.streak >= 3 && rnd() < PICK.FLIP_CHANCE) s.dir = -s.dir;
+  if (s.streak >= 1 && rnd() < PICK.FLIP_CHANCE) s.dir = -s.dir;
   s.pos += s.dir * s.speed;
   if (s.pos >= PICK.BAR - 1) { s.pos = PICK.BAR - 1; s.dir = -1; }
   else if (s.pos <= 0) { s.pos = 0; s.dir = 1; }
