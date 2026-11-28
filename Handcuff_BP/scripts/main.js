@@ -1,7 +1,7 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
 import * as Pick from "./pickLogic.js";
 
-const VERSION = "v13";
+const VERSION = "v14";
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -16,6 +16,8 @@ const CFG = {
   HIT_SELF: 5,           // พังเอง: ลด % ต่อครั้งที่ผ่าน (ครึ่งหนึ่งของคนอื่น)
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
+  MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
+  DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
   COST_MISS: 1,          // ... และต่อการพลาด (ของทนสูงสุด 30)
   TASER_RANGE: 15,       // ระยะยิงปืนช็อต (บล็อก)
   TASER_SPEED: 1.4,      // ความเร็วหัวช็อต (บล็อก/tick)
@@ -33,6 +35,7 @@ const WRENCH_ID = "cuff:tension_wrench"; // ประแจซ่อมกุญ
 const CHAIN_ID = "cuff:chain";
 const CANISTER_ID = "cuff:stun_canister"; // ระเบิดไฟฟ้า (คง id เดิม)
 const BATON_ID = "cuff:stun_baton";
+const DECOY_ID = "cuff:decoy_can";
 const BROKEN_ID = "cuff:broken_handcuffs";
 const TAG_MARK = "§8[§aกุญแจ§8]";
 const KEY_LORE = "§8id:";
@@ -358,10 +361,12 @@ function baseTag(p) {
   const raw = p.nameTag || p.name;
   return raw.includes(TAG_MARK) ? p.name : raw.split("\n")[0];
 }
+const decoyOn = (c) => (c.decoyUntil || 0) > system.currentTick;
 function updateTag(id) {
   const t = getPlayer(id), c = captives.get(id);
   if (!t || !c) return;
-  try { t.nameTag = `${c.tag || c.name}\n${TAG_MARK} ${cuffBar(c.hp)} §f${Math.ceil(c.hp)}%`; } catch {}
+  const shown = decoyOn(c) ? 100 : c.hp; // กระป๋องหลอก: คนอื่นเห็น 100%
+  try { t.nameTag = `${c.tag || c.name}\n${TAG_MARK} ${cuffBar(shown)} §f${Math.ceil(shown)}%`; } catch {}
 }
 function restoreTag(t, c) {
   try { t.nameTag = (c && c.tag) || t.name; } catch {}
@@ -462,6 +467,11 @@ function attempt(s, actor) {
   } else {
     run(actor, "playsound step.chain @a ~ ~ ~ 1 0.6");
     run(actor, "playsound random.anvil_land @a ~ ~ ~ 0.3 1.9");
+    if (s.mode !== "repair" && c.hp < 100) { // พลาดตอนพัง = กุญแจฟื้น +5% (ซ่อมพลาดไม่ลด)
+      c.hp = Math.min(100, c.hp + CFG.MISS_HEAL);
+      save();
+      updateTag(target.id);
+    }
     try { actor.dimension.spawnParticle("minecraft:basic_smoke_particle", { x: actor.location.x, y: actor.location.y + 1.0, z: actor.location.z }); } catch {}
   }
   const broke = damageTool(actor, MODE_TOOL[s.mode], r.result === "hit" ? CFG.COST_HIT : CFG.COST_MISS);
@@ -923,6 +933,32 @@ function discharge(c) {
   if (thrower) actionbar(thrower, `§d⚡ ระเบิดไฟฟ้าทำงาน — ช็อต ${hit} คน (7 วิ)`);
 }
 
+// ===================== กระป๋องหลอก =====================
+// กิน (กดค้างเหมือนอาหาร) แล้วคนอื่นเห็นเลือดกุญแจเรา 100% แต่ความจริงเห็นแค่ตัวเรากับคนที่กำลังพัง/ซ่อม
+// ไม่มีคูลดาวน์ กินซ้ำ = บวกเวลาเพิ่มทีละ 30 วิ  ยกเลิก: ย่อ + มองลง + กระโดด (ของที่สะสมไว้หายหมดทันที)
+function addDecoy(p) {
+  const c = captives.get(p.id);
+  if (!c) return;
+  const now = system.currentTick;
+  c.decoyUntil = Math.max(now, c.decoyUntil || 0) + CFG.DECOY_SECONDS * 20;
+  updateTag(p.id);
+  run(p, "playsound random.burp @a ~ ~ ~ 0.8 1.4");
+  say(p, `§aกระป๋องหลอกทำงาน: คนอื่นเห็นกุญแจคุณ 100% อีก ${Math.ceil((c.decoyUntil - now) / 20)} วิ`);
+  try { p.sendMessage("§7ยกเลิก: ย่อตัว + มองลง + กระโดด"); } catch {}
+}
+function cancelDecoy(id, msg) {
+  const c = captives.get(id);
+  if (!c || !c.decoyUntil) return;
+  c.decoyUntil = 0;
+  updateTag(id);
+  const p = getPlayer(id);
+  if (p && msg) { actionbar(p, msg); run(p, "playsound random.fizz @a ~ ~ ~ 0.5 1.2"); }
+}
+safeSub(world.afterEvents, "itemCompleteUse", (e) => {
+  const p = e.source;
+  if (p && p.typeId === "minecraft:player" && e.itemStack && e.itemStack.typeId === DECOY_ID) addDecoy(p);
+});
+
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
   if (stuns.has(a.id)) return;
@@ -1000,6 +1036,11 @@ safeSub(world.beforeEvents, "playerPlaceBlock", (e) => {
 safeSub(world.beforeEvents, "itemUse", (e) => {
   const p = e.source;
   if (p && stuns.has(p.id)) e.cancel = true;
+  // กระป๋องหลอกใช้ได้เฉพาะตอนถูกกุญแจมือ
+  if (p && e.itemStack && e.itemStack.typeId === DECOY_ID && !captives.has(p.id)) {
+    e.cancel = true;
+    system.run(() => actionbar(p, "§cกระป๋องหลอกใช้ได้เฉพาะตอนถูกจับ"));
+  }
 });
 // คลิกขวาที่บล็อกด้วยไอเท็ม (วางบล็อก/ใช้ของ) — ยกเลิก แล้วถ้าถือเหล็กงัดอยู่ให้นับเป็นการคลิกงัด
 safeSub(world.beforeEvents, "itemUseOn", (e) => {
@@ -1111,6 +1152,14 @@ function tickCaptives() {
     const t = getPlayer(id);
     if (!t) continue;
     const ws = works.get(id);
+    if (c.decoyUntil) {
+      if (!decoyOn(c)) cancelDecoy(id, "§7กระป๋องหลอกหมดเวลา");
+      else {
+        let pitch = 0;
+        try { pitch = t.getRotation().x; } catch {}
+        if (t.isSneaking && t.isJumping && pitch > 50) cancelDecoy(id, "§cยกเลิกกระป๋องหลอกแล้ว (หายทั้งหมด)");
+      }
+    }
     const beingWorked = (!!ws && ws.mode !== "self") || stuns.has(id);
     if (effects) {
       try {
@@ -1124,7 +1173,7 @@ function tickCaptives() {
     }
     // HUD เลือดกุญแจมือ (ข้างบนหลอดเวล) — ตอนงัดเอง tickWorks เป็นคนแสดงแทน
     if (now % 2 === 0 && !(ws && ws.mode === "self") && !stuns.has(id)) {
-      const hp = `§aกุญแจมือ ${cuffBar(c.hp)} §f${Math.ceil(c.hp)}%`;
+      const hp = `§aกุญแจมือ ${cuffBar(c.hp)} §f${Math.ceil(c.hp)}%` + (decoyOn(c) ? ` §d[หลอก ${Math.ceil((c.decoyUntil - now) / 20)}s]` : "");
       if (beingWorked) {
         const w = getPlayer(ws.workerId);
         const verb = ws.mode === "repair" ? "ซ่อม" : "พัง";

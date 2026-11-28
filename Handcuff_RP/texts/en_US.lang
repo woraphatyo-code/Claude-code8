@@ -20,3 +20,5 @@ item.cuff:stun_canister=Electric Grenade (7s)
 item.cuff:stun_canister.name=Electric Grenade (7s)
 item.cuff:stun_baton=Stun Baton (7s)
 item.cuff:stun_baton.name=Stun Baton (7s)
+item.cuff:decoy_can=Decoy Can
+item.cuff:decoy_can.name=Decoy Can

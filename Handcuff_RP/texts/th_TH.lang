@@ -20,3 +20,5 @@ item.cuff:stun_canister=ระเบิดไฟฟ้า (7 วิ)
 item.cuff:stun_canister.name=ระเบิดไฟฟ้า (7 วิ)
 item.cuff:stun_baton=กระบองไฟฟ้า (7 วิ)
 item.cuff:stun_baton.name=กระบองไฟฟ้า (7 วิ)
+item.cuff:decoy_can=กระป๋องหลอก
+item.cuff:decoy_can.name=กระป๋องหลอก
