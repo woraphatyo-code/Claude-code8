@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v38";
+const VERSION = "v39";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1224,15 +1224,18 @@ function openFrisk(p, target, tries) {
 }
 
 // หน้าต่างยืนยัน: "คุณต้องการยึด <ชื่อ> x<จำนวน> จาก <เป้าหมาย> หรือไม่" ปุ่มยึดมีรูปไอเท็มที่จะยึด
-function confirmSeize(p, target, name, icon, n, yes, no, tries) {
+function confirmSeize(p, target, name, icon, n, yes, no, tries, kind = "seize") {
   if (!CFG.FRISK_CONFIRM) return yes();
-  const form = new ActionFormData().title("ยืนยันการยึด");
-  form.body(`§fคุณต้องการยึด §e${name} §fจำนวน §a${n} §fชิ้น\n§fจาก §b${target.name} §fหรือไม่?`);
-  form.button(`§2ยึด ${name} x${n}`, icon);
-  form.button("§cไม่ยึด");
+  const back = kind === "return";
+  const form = new ActionFormData().title(back ? "ยืนยันการวางคืน" : "ยืนยันการยึด");
+  form.body(back
+    ? `§fคุณต้องการวางคืน §e${name} §fจำนวน §a${n} §fชิ้น\n§fให้ §b${target.name} §fหรือไม่?`
+    : `§fคุณต้องการยึด §e${name} §fจำนวน §a${n} §fชิ้น\n§fจาก §b${target.name} §fหรือไม่?`);
+  form.button(back ? `§2วางคืน ${name} x${n}` : `§2ยึด ${name} x${n}`, icon);
+  form.button(back ? "§cไม่วางคืน" : "§cไม่ยึด");
   form.show(p).then((res) => {
     if (res.canceled) {
-      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => confirmSeize(p, target, name, icon, n, yes, no, tries + 1), 10);
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => confirmSeize(p, target, name, icon, n, yes, no, tries + 1, kind), 10);
       else no();
       return;
     }
@@ -1400,49 +1403,114 @@ function slotTake(t, ref, n) {
   cur.amount -= k; refSet(t, ref, cur);
   return out;
 }
+// ===== สถานะ "กำลังเปิดหน้าต่างค้นตัว" (ผู้ถูกค้นย่อตัวระหว่างที่หน้าต่างเปิดอยู่ = ยกเลิก) =====
+/** searcherId -> { targetId, born, cancelled } */
+const views = new Map();
+function startView(s, t) { views.set(s.id, { targetId: t.id, born: system.currentTick, cancelled: false }); }
+function endView(sid) { views.delete(sid); }
+function viewCancelled(p) { const v = views.get(p.id); return !v || v.cancelled; }
+function tickViews() {
+  const now = system.currentTick;
+  for (const [sid, v] of [...views]) {
+    if (v.cancelled) continue;
+    const s = getPlayer(sid), t = getPlayer(v.targetId);
+    if (!s || !t) { views.delete(sid); continue; }
+    let why;
+    if (now - v.born > 5 && t.isSneaking) why = "ผู้ถูกค้นยกเลิก (ย่อตัว)";
+    else if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 3) why = "ห่างกันเกินไป";
+    if (why) {
+      v.cancelled = true;
+      run(s, "playsound note.bass @s ~ ~ ~ 1 0.6");
+      try { s.sendMessage(`§cการค้นตัว ${t.name} ถูกยกเลิก: ${why} — ปิดหน้าต่างได้เลย`); } catch {}
+      actionbar(s, `§cการค้นตัวถูกยกเลิก: ${why}`);
+      actionbar(t, "§aคุณยกเลิกการค้นตัวแล้ว");
+    }
+  }
+}
 function reopenFrisk(p, t) {
   if (CFG.FRISK_MODE === "chest") openFriskChest(p, t, 0);
   else openFrisk(p, t, 0);
 }
+const OWN_MAP = (() => { const m = []; for (let i = 9; i < 36; i++) m.push({ kind: "inv", idx: i }); for (let i = 0; i < 9; i++) m.push({ kind: "inv", idx: i }); return m; })();
+// ใส่ของคืนให้เป้าหมาย (ลงกระเป๋า) คืนส่วนที่ใส่ไม่ได้ให้ผู้วาง
+function giveBack(t, item) {
+  try {
+    const left = t.getComponent("minecraft:inventory").container.addItem(item);
+    return left ? left.amount : 0;
+  } catch { return item.amount; }
+}
 function openFriskChest(p, t, tries) {
-  if (!getPlayer(t.id)) return;
+  if (!getPlayer(t.id)) return endView(p.id);
+  if (viewCancelled(p)) return;
   const map = boxMap().slice(0, 45);
   const items = map.map((r) => (r ? refGet(t, r) : undefined));
+  const own = OWN_MAP.map((r) => refGet(p, r));
   const form = new ActionFormData().title(`${CHEST_MARK}ค้นตัว ${t.name}`).body(" ");
-  for (let i = 0; i < 45; i++) {
-    const it = items[i];
-    if (!it) { form.button("  "); continue; }
+  const addBtn = (it) => {
+    if (!it) { form.button("  "); return; }
     const cnt = it.amount > 1 ? String(Math.min(it.amount, 99)).padStart(2, " ") : "  ";
     form.button(`${cnt}${itemLabel(it)}§r §8x${it.amount}`, iconPath(it.typeId));
-  }
+  };
+  items.forEach(addBtn);   // ปุ่ม 0-44  = ของเป้าหมาย (กดเพื่อยึด)
+  own.forEach(addBtn);     // ปุ่ม 45-80 = ของเรา (กดเพื่อวางคืนให้เป้าหมาย)
   form.show(p).then((res) => {
     if (res.canceled) {
       if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFriskChest(p, t, tries + 1), 10);
+      else endView(p.id);
       return;
     }
+    if (viewCancelled(p)) { endView(p.id); return; } // ถูกยกเลิกระหว่างเปิดหน้าต่าง: ไม่ทำอะไร ไม่เปิดซ้ำ
     const i = res.selection;
-    const it = i !== undefined ? items[i] : undefined;
-    if (!it || !CFG.FRISK_CONFISCATE || !getPlayer(t.id) || p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE + 2) return openFriskChest(p, t, 0);
-    const doTake = (n) => {
-      const taken = slotTake(t, map[i], n);
-      if (taken) {
-        giveKey(p, taken);
-        run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
-        actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
-        try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
-      }
-      openFriskChest(p, t, 0);
-    };
-    const nm = itemLabel(it), ic = iconPath(it.typeId);
-    const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), () => openFriskChest(p, t, 0), 0);
-    if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
-    else proceed(1);
+    const again = () => system.run(() => openFriskChest(p, t, 0));
+    if (i === undefined || !CFG.FRISK_CONFISCATE || !getPlayer(t.id) || p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE + 2) return again();
+    if (i < 45) {
+      const it = items[i];
+      if (!it) return again(); // กดช่องว่าง = เปิดหน้าต่างเดิมกลับมาทันที
+      const doTake = (n) => {
+        if (viewCancelled(p)) return endView(p.id);
+        const taken = slotTake(t, map[i], n);
+        if (taken) {
+          giveKey(p, taken);
+          run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
+          actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
+          try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+        }
+        again();
+      };
+      const nm = itemLabel(it), ic = iconPath(it.typeId);
+      const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), again, 0);
+      if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
+      else proceed(1);
+    } else {
+      const ref = OWN_MAP[i - 45], it = own[i - 45];
+      if (!it) return again();
+      const doGive = (n) => {
+        if (viewCancelled(p)) return endView(p.id);
+        const out = slotTake(p, ref, n);
+        if (out) {
+          const left = giveBack(t, out);
+          if (left > 0) { const back = out.clone(); back.amount = left; giveKey(p, back); actionbar(p, `§cกระเป๋าของ ${t.name} เต็ม คืนให้ไม่หมด`); }
+          const done = out.amount - left;
+          if (done > 0) {
+            run(p, "playsound random.pop @a ~ ~ ~ 0.6 0.9");
+            actionbar(p, `§aวางคืน ${itemLabel(out)} x${done} ให้ ${t.name} แล้ว`);
+            try { t.sendMessage(`§a${p.name} วางคืน ${itemLabel(out)} x${done} ให้คุณ`); } catch {}
+          }
+        }
+        again();
+      };
+      const nm = itemLabel(it), ic = iconPath(it.typeId);
+      const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doGive(n), again, 0, "return");
+      if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
+      else proceed(1);
+    }
   }).catch(() => {});
 }
 // เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
 function openFriskAuto(s, t) {
   if (CFG.FRISK_MODE === "chest" && CFG.FRISK_CONFISCATE) {
     try { s.sendMessage("§7(ถ้าหน้าต่างขึ้นว่างหรือเพี้ยน พิมพ์ /scriptevent cuff:frisk form)"); } catch {}
+    startView(s, t);
     return openFriskChest(s, t, 0);
   }
   return openFriskBox(s, t);
@@ -1621,6 +1689,8 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   stuns.delete(playerId);
   eats.delete(playerId);
   endBox(playerId);
+  endView(playerId);
+  for (const [sid, v] of [...views]) if (v.targetId === playerId) views.delete(sid);
   for (const [sid, b] of [...boxes]) if (b.targetId === playerId) endBox(sid);
   frisks.delete(playerId);
   for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
@@ -1800,6 +1870,7 @@ system.runInterval(() => {
     tickEats();
     tickFrisks();
     tickBoxes();
+    tickViews();
     tickStuns();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {
