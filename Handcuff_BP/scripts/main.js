@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v44";
+const VERSION = "v45";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1087,6 +1087,34 @@ function itemLabel(it) {
   if (ITEM_TH[it.typeId]) return ITEM_TH[it.typeId];
   return it.typeId.replace(/^[^:]+:/, "").replace(/_/g, " ");
 }
+// ===== เอนชาร์จ: บอกว่าไอเท็มเอนชาร์จ และเอนชาร์จอะไรระดับไหน =====
+const ENCH_TH = {
+  protection: "ป้องกัน", fire_protection: "ป้องกันไฟ", feather_falling: "ตกอย่างนุ่มนวล", blast_protection: "ป้องกันการระเบิด", projectile_protection: "ป้องกันกระสุน",
+  thorns: "หนาม", respiration: "หายใจใต้น้ำ", depth_strider: "เดินใต้น้ำเร็ว", aqua_affinity: "ขุดใต้น้ำเร็ว", sharpness: "คมกริบ", smite: "สังหารอันเดด",
+  bane_of_arthropods: "ล้างบางแมลง", knockback: "ผลักกระเด็น", fire_aspect: "ไฟลุก", looting: "ปล้นสะดม", efficiency: "ประสิทธิภาพ", silk_touch: "สัมผัสนุ่มนวล",
+  unbreaking: "คงทน", fortune: "โชคลาภ", power: "พลัง", punch: "กระแทก", flame: "เปลวไฟ", infinity: "ไม่สิ้นสุด", luck_of_the_sea: "โชคจากท้องทะเล", lure: "ล่อ",
+  mending: "ซ่อมแซม", frost_walker: "เดินบนน้ำแข็ง", binding: "สาปผูกมัด", curse_of_binding: "สาปผูกมัด", vanishing: "สาปสูญหาย", curse_of_vanishing: "สาปสูญหาย",
+  impaling: "เสียบแทง", riptide: "กระแสน้ำ", loyalty: "ภักดี", channeling: "เรียกสายฟ้า", multishot: "ยิงหลายลูก", piercing: "ทะลุทะลวง", quick_charge: "ชาร์จเร็ว",
+  soul_speed: "ความเร็ววิญญาณ", swift_sneak: "ย่องเบา", wind_burst: "ลมกระโชก", density: "ความหนาแน่น", breach: "ทะลวงเกราะ", lunge: "พุ่งแทง",
+};
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+// รายการเอนชาร์จ เช่น ["คมกริบ (Sharpness) V", "คงทน (Unbreaking) III"] — ว่างถ้าไม่ได้เอนชาร์จ
+function enchantLines(it) {
+  const out = [];
+  try {
+    const comp = it && it.getComponent("minecraft:enchantable");
+    const list = comp ? comp.getEnchantments() : [];
+    for (const e of list) {
+      const id = String(e.type && e.type.id || e.type).replace(/^minecraft:/, "");
+      const en = id.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+      const th = ENCH_TH[id];
+      out.push(`${th ? th + " (" + en + ")" : en} ${ROMAN[e.level] ?? e.level}`);
+    }
+  } catch {}
+  return out;
+}
+const isEnchanted = (it) => enchantLines(it).length > 0;
+
 // ไอคอนไอเท็มในหน้าต่างค้นตัว: ไอเท็มของมอดนี้ใช้ไฟล์ของเราเอง, ไอเท็มของเกมใช้ตาราง ICONS (icons.js) ที่สร้างจากข้อมูลมาตรฐานของเกม
 function iconPath(typeId) {
   const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
@@ -1107,7 +1135,8 @@ function friskEntries(target) {
       out.push({
         icon: iconPath(it.typeId),
         name: itemLabel(it),
-        label: `§f${itemLabel(it)} §7x${it.amount}\n§8${i < 9 ? "แถบถือของ ช่อง " + (i + 1) : "กระเป๋า"}`,
+        ench: enchantLines(it),
+        label: `${isEnchanted(it) ? "§d✦ " : "§f"}${itemLabel(it)} §7x${it.amount}\n§8${i < 9 ? "แถบถือของ ช่อง " + (i + 1) : "กระเป๋า"}`,
         amount: it.amount,
         take: (n) => {
           const cur = inv.getItem(i);
@@ -1129,7 +1158,8 @@ function friskEntries(target) {
       out.push({
         icon: iconPath(it.typeId),
         name: itemLabel(it),
-        label: `§f${itemLabel(it)} §7x${it.amount}\n§8สวมอยู่: ${name}`,
+        ench: enchantLines(it),
+        label: `${isEnchanted(it) ? "§d✦ " : "§f"}${itemLabel(it)} §7x${it.amount}\n§8สวมอยู่: ${name}`,
         amount: 1,
         take: () => { const cur = eq.getEquipment(slot); if (!cur || cur.typeId !== it.typeId) return undefined; eq.setEquipment(slot, undefined); return cur; },
       });
@@ -1217,25 +1247,26 @@ function openFrisk(p, target, tries) {
       }
       openFrisk(p, target, 0);
     };
-    const proceed = (n) => confirmSeize(p, target, e.name, e.icon, n, () => doTake(n), () => openFrisk(p, target, 0), 0);
+    const proceed = (n) => confirmSeize(p, target, e.name, e.icon, n, () => doTake(n), () => openFrisk(p, target, 0), 0, "seize", e.ench || []);
     if (e.amount > 1) askQuantity(p, target, e, proceed, 0);
     else proceed(1);
   }).catch(() => {});
 }
 
 // หน้าต่างยืนยัน: "คุณต้องการยึด <ชื่อ> x<จำนวน> จาก <เป้าหมาย> หรือไม่" ปุ่มยึดมีรูปไอเท็มที่จะยึด
-function confirmSeize(p, target, name, icon, n, yes, no, tries, kind = "seize") {
+function confirmSeize(p, target, name, icon, n, yes, no, tries, kind = "seize", ench = []) {
   if (!CFG.FRISK_CONFIRM) return yes();
   const back = kind === "return";
   const form = new ActionFormData().title(back ? "ยืนยันการวางคืน" : "ยืนยันการยึด");
   form.body(back
     ? `§fคุณต้องการวางคืน §e${name} §fจำนวน §a${n} §fชิ้น\n§fให้ §b${target.name} §fหรือไม่?`
-    : `§fคุณต้องการยึด §e${name} §fจำนวน §a${n} §fชิ้น\n§fจาก §b${target.name} §fหรือไม่?`);
+    : `§fคุณต้องการยึด §e${name} §fจำนวน §a${n} §fชิ้น\n§fจาก §b${target.name} §fหรือไม่?`
+      + (ench.length ? `\n\n§d✦ ไอเท็มนี้เอนชาร์จ (${ench.length} อย่าง):\n` + ench.map((x) => `§d  - ${x}`).join("\n") : ""));
   form.button(back ? `§2วางคืน ${name} x${n}` : `§2ยึด ${name} x${n}`, icon);
   form.button(back ? "§cไม่วางคืน" : "§cไม่ยึด");
   form.show(p).then((res) => {
     if (res.canceled) {
-      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => confirmSeize(p, target, name, icon, n, yes, no, tries + 1, kind), 10);
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => confirmSeize(p, target, name, icon, n, yes, no, tries + 1, kind, ench), 10);
       else no();
       return;
     }
@@ -1440,7 +1471,8 @@ function openFriskChest(p, t, tries) {
   const addBtn = (it) => {
     if (!it) { form.button("  "); return; }
     const cnt = it.amount > 1 ? String(Math.min(it.amount, 99)).padStart(2, " ") : "  ";
-    form.button(`${cnt}${itemLabel(it)}§r §8x${it.amount}`, iconPath(it.typeId));
+    const en = isEnchanted(it);
+    form.button(`${cnt}${en ? "§d" : ""}${itemLabel(it)}${en ? " §d✦เอนชาร์จ" : ""}§r §8x${it.amount}`, iconPath(it.typeId));
   };
   items.forEach(addBtn);   // ปุ่ม 0-44 = ของเป้าหมาย (กดเพื่อยึด)
   form.show(p).then((res) => {
@@ -1461,13 +1493,14 @@ function openFriskChest(p, t, tries) {
       if (taken) {
         giveKey(p, taken);
         run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
-        actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
-        try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+        const en = isEnchanted(taken) ? " §d(เอนชาร์จ)" : "";
+        actionbar(p, `§aยึด ${itemLabel(taken)}${en} §ax${taken.amount} แล้ว`);
+        try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)}${en} §cx${taken.amount} ของคุณ`); } catch {}
       }
       again();
     };
     const nm = itemLabel(it), ic = iconPath(it.typeId);
-    const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), again, 0);
+    const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), again, 0, "seize", enchantLines(it));
     if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
     else proceed(1);
   }).catch(() => {});
