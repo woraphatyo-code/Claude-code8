@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v40";
+const VERSION = "v41";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1431,28 +1431,18 @@ function reopenFrisk(p, t) {
   if (CFG.FRISK_MODE === "chest") openFriskChest(p, t, 0);
   else openFrisk(p, t, 0);
 }
-const OWN_MAP = (() => { const m = []; for (let i = 9; i < 36; i++) m.push({ kind: "inv", idx: i }); for (let i = 0; i < 9; i++) m.push({ kind: "inv", idx: i }); return m; })();
-// ใส่ของคืนให้เป้าหมาย (ลงกระเป๋า) คืนส่วนที่ใส่ไม่ได้ให้ผู้วาง
-function giveBack(t, item) {
-  try {
-    const left = t.getComponent("minecraft:inventory").container.addItem(item);
-    return left ? left.amount : 0;
-  } catch { return item.amount; }
-}
 function openFriskChest(p, t, tries) {
   if (!getPlayer(t.id)) return endView(p.id);
   if (viewCancelled(p)) return;
   const map = boxMap().slice(0, 45);
   const items = map.map((r) => (r ? refGet(t, r) : undefined));
-  const own = OWN_MAP.map((r) => refGet(p, r));
   const form = new ActionFormData().title(`${CHEST_MARK}ค้นตัว ${t.name}`).body(" ");
   const addBtn = (it) => {
     if (!it) { form.button("  "); return; }
     const cnt = it.amount > 1 ? String(Math.min(it.amount, 99)).padStart(2, " ") : "  ";
     form.button(`${cnt}${itemLabel(it)}§r §8x${it.amount}`, iconPath(it.typeId));
   };
-  items.forEach(addBtn);   // ปุ่ม 0-44  = ของเป้าหมาย (กดเพื่อยึด)
-  own.forEach(addBtn);     // ปุ่ม 45-80 = ของเรา (กดเพื่อวางคืนให้เป้าหมาย)
+  items.forEach(addBtn);   // ปุ่ม 0-44 = ของเป้าหมาย (กดเพื่อยึด)
   form.show(p).then((res) => {
     if (res.canceled) {
       if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFriskChest(p, t, tries + 1), 10);
@@ -1463,47 +1453,23 @@ function openFriskChest(p, t, tries) {
     const i = res.selection;
     const again = () => system.run(() => openFriskChest(p, t, 0));
     if (i === undefined || !CFG.FRISK_CONFISCATE || !getPlayer(t.id) || p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE + 2) return again();
-    if (i < 45) {
-      const it = items[i];
-      if (!it) return again(); // กดช่องว่าง = เปิดหน้าต่างเดิมกลับมาทันที
-      const doTake = (n) => {
-        if (viewCancelled(p)) return endView(p.id);
-        const taken = slotTake(t, map[i], n);
-        if (taken) {
-          giveKey(p, taken);
-          run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
-          actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
-          try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
-        }
-        again();
-      };
-      const nm = itemLabel(it), ic = iconPath(it.typeId);
-      const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), again, 0);
-      if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
-      else proceed(1);
-    } else {
-      const ref = OWN_MAP[i - 45], it = own[i - 45];
-      if (!it) return again();
-      const doGive = (n) => {
-        if (viewCancelled(p)) return endView(p.id);
-        const out = slotTake(p, ref, n);
-        if (out) {
-          const left = giveBack(t, out);
-          if (left > 0) { const back = out.clone(); back.amount = left; giveKey(p, back); actionbar(p, `§cกระเป๋าของ ${t.name} เต็ม คืนให้ไม่หมด`); }
-          const done = out.amount - left;
-          if (done > 0) {
-            run(p, "playsound random.pop @a ~ ~ ~ 0.6 0.9");
-            actionbar(p, `§aวางคืน ${itemLabel(out)} x${done} ให้ ${t.name} แล้ว`);
-            try { t.sendMessage(`§a${p.name} วางคืน ${itemLabel(out)} x${done} ให้คุณ`); } catch {}
-          }
-        }
-        again();
-      };
-      const nm = itemLabel(it), ic = iconPath(it.typeId);
-      const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doGive(n), again, 0, "return");
-      if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
-      else proceed(1);
-    }
+    const it = i < 45 ? items[i] : undefined;
+    if (!it) return again(); // กดช่องว่าง = เปิดหน้าต่างเดิมกลับมาทันที
+    const doTake = (n) => {
+      if (viewCancelled(p)) return endView(p.id);
+      const taken = slotTake(t, map[i], n);
+      if (taken) {
+        giveKey(p, taken);
+        run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
+        actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
+        try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+      }
+      again();
+    };
+    const nm = itemLabel(it), ic = iconPath(it.typeId);
+    const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), again, 0);
+    if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
+    else proceed(1);
   }).catch(() => {});
 }
 // เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
