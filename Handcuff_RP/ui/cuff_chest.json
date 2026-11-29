@@ -6,6 +6,7 @@
       16,
       16
     ],
+    "collection_name": "form_buttons",
     "controls": [
       {
         "cell": {
@@ -95,6 +96,7 @@
       16,
       16
     ],
+    "collection_name": "form_buttons",
     "controls": [
       {
         "content@cuff_chest.slot_content": {}
@@ -107,6 +109,7 @@
       16,
       16
     ],
+    "collection_name": "form_buttons",
     "controls": [
       {
         "content@cuff_chest.slot_content": {}
@@ -190,6 +193,7 @@
       16,
       16
     ],
+    "collection_name": "form_buttons",
     "$pressed_button_name": "button.form_button_click",
     "default_control": "slot_default",
     "hover_control": "slot_hover",
@@ -237,7 +241,7 @@
           "anchor_from": "top_left",
           "anchor_to": "top_left",
           "offset": [
-            40,
+            8,
             0
           ],
           "text": "ของของเป้าหมาย (แตะเพื่อยึด)",
@@ -254,418 +258,13 @@
         }
       },
       {
-        "s0@cuff_chest.chest_slot": {
-          "collection_index": 0,
-          "offset": [
-            40,
-            9
-          ]
-        }
-      },
-      {
-        "s1@cuff_chest.chest_slot": {
-          "collection_index": 1,
-          "offset": [
-            56,
-            9
-          ]
-        }
-      },
-      {
-        "s2@cuff_chest.chest_slot": {
-          "collection_index": 2,
-          "offset": [
-            72,
-            9
-          ]
-        }
-      },
-      {
-        "s3@cuff_chest.chest_slot": {
-          "collection_index": 3,
-          "offset": [
-            88,
-            9
-          ]
-        }
-      },
-      {
-        "s4@cuff_chest.chest_slot": {
-          "collection_index": 4,
-          "offset": [
-            104,
-            9
-          ]
-        }
-      },
-      {
-        "s5@cuff_chest.chest_slot": {
-          "collection_index": 5,
-          "offset": [
-            120,
-            9
-          ]
-        }
-      },
-      {
-        "s6@cuff_chest.chest_slot": {
-          "collection_index": 6,
-          "offset": [
-            136,
-            9
-          ]
-        }
-      },
-      {
-        "s7@cuff_chest.chest_slot": {
-          "collection_index": 7,
-          "offset": [
-            152,
-            9
-          ]
-        }
-      },
-      {
-        "s8@cuff_chest.chest_slot": {
-          "collection_index": 8,
-          "offset": [
-            168,
-            9
-          ]
-        }
-      },
-      {
-        "s9@cuff_chest.chest_slot": {
-          "collection_index": 9,
-          "offset": [
-            40,
-            25
-          ]
-        }
-      },
-      {
-        "s10@cuff_chest.chest_slot": {
-          "collection_index": 10,
-          "offset": [
-            56,
-            25
-          ]
-        }
-      },
-      {
-        "s11@cuff_chest.chest_slot": {
-          "collection_index": 11,
-          "offset": [
-            72,
-            25
-          ]
-        }
-      },
-      {
-        "s12@cuff_chest.chest_slot": {
-          "collection_index": 12,
-          "offset": [
-            88,
-            25
-          ]
-        }
-      },
-      {
-        "s13@cuff_chest.chest_slot": {
-          "collection_index": 13,
-          "offset": [
-            104,
-            25
-          ]
-        }
-      },
-      {
-        "s14@cuff_chest.chest_slot": {
-          "collection_index": 14,
-          "offset": [
-            120,
-            25
-          ]
-        }
-      },
-      {
-        "s15@cuff_chest.chest_slot": {
-          "collection_index": 15,
-          "offset": [
-            136,
-            25
-          ]
-        }
-      },
-      {
-        "s16@cuff_chest.chest_slot": {
-          "collection_index": 16,
-          "offset": [
-            152,
-            25
-          ]
-        }
-      },
-      {
-        "s17@cuff_chest.chest_slot": {
-          "collection_index": 17,
-          "offset": [
-            168,
-            25
-          ]
-        }
-      },
-      {
-        "s18@cuff_chest.chest_slot": {
-          "collection_index": 18,
-          "offset": [
-            40,
-            41
-          ]
-        }
-      },
-      {
-        "s19@cuff_chest.chest_slot": {
-          "collection_index": 19,
-          "offset": [
-            56,
-            41
-          ]
-        }
-      },
-      {
-        "s20@cuff_chest.chest_slot": {
-          "collection_index": 20,
-          "offset": [
-            72,
-            41
-          ]
-        }
-      },
-      {
-        "s21@cuff_chest.chest_slot": {
-          "collection_index": 21,
-          "offset": [
-            88,
-            41
-          ]
-        }
-      },
-      {
-        "s22@cuff_chest.chest_slot": {
-          "collection_index": 22,
-          "offset": [
-            104,
-            41
-          ]
-        }
-      },
-      {
-        "s23@cuff_chest.chest_slot": {
-          "collection_index": 23,
-          "offset": [
-            120,
-            41
-          ]
-        }
-      },
-      {
-        "s24@cuff_chest.chest_slot": {
-          "collection_index": 24,
-          "offset": [
-            136,
-            41
-          ]
-        }
-      },
-      {
-        "s25@cuff_chest.chest_slot": {
-          "collection_index": 25,
-          "offset": [
-            152,
-            41
-          ]
-        }
-      },
-      {
-        "s26@cuff_chest.chest_slot": {
-          "collection_index": 26,
-          "offset": [
-            168,
-            41
-          ]
-        }
-      },
-      {
-        "s27@cuff_chest.chest_slot": {
-          "collection_index": 27,
-          "offset": [
-            40,
-            57
-          ]
-        }
-      },
-      {
-        "s28@cuff_chest.chest_slot": {
-          "collection_index": 28,
-          "offset": [
-            56,
-            57
-          ]
-        }
-      },
-      {
-        "s29@cuff_chest.chest_slot": {
-          "collection_index": 29,
-          "offset": [
-            72,
-            57
-          ]
-        }
-      },
-      {
-        "s30@cuff_chest.chest_slot": {
-          "collection_index": 30,
-          "offset": [
-            88,
-            57
-          ]
-        }
-      },
-      {
-        "s31@cuff_chest.chest_slot": {
-          "collection_index": 31,
-          "offset": [
-            104,
-            57
-          ]
-        }
-      },
-      {
-        "s32@cuff_chest.chest_slot": {
-          "collection_index": 32,
-          "offset": [
-            120,
-            57
-          ]
-        }
-      },
-      {
-        "s33@cuff_chest.chest_slot": {
-          "collection_index": 33,
-          "offset": [
-            136,
-            57
-          ]
-        }
-      },
-      {
-        "s34@cuff_chest.chest_slot": {
-          "collection_index": 34,
-          "offset": [
-            152,
-            57
-          ]
-        }
-      },
-      {
-        "s35@cuff_chest.chest_slot": {
-          "collection_index": 35,
-          "offset": [
-            168,
-            57
-          ]
-        }
-      },
-      {
-        "s36@cuff_chest.chest_slot": {
-          "collection_index": 36,
-          "offset": [
-            40,
-            73
-          ]
-        }
-      },
-      {
-        "s37@cuff_chest.chest_slot": {
-          "collection_index": 37,
-          "offset": [
-            56,
-            73
-          ]
-        }
-      },
-      {
-        "s38@cuff_chest.chest_slot": {
-          "collection_index": 38,
-          "offset": [
-            72,
-            73
-          ]
-        }
-      },
-      {
-        "s39@cuff_chest.chest_slot": {
-          "collection_index": 39,
-          "offset": [
-            88,
-            73
-          ]
-        }
-      },
-      {
-        "s40@cuff_chest.chest_slot": {
-          "collection_index": 40,
-          "offset": [
-            104,
-            73
-          ]
-        }
-      },
-      {
-        "s41@cuff_chest.chest_slot": {
-          "collection_index": 41,
-          "offset": [
-            120,
-            73
-          ]
-        }
-      },
-      {
-        "s42@cuff_chest.chest_slot": {
-          "collection_index": 42,
-          "offset": [
-            136,
-            73
-          ]
-        }
-      },
-      {
-        "s43@cuff_chest.chest_slot": {
-          "collection_index": 43,
-          "offset": [
-            152,
-            73
-          ]
-        }
-      },
-      {
-        "s44@cuff_chest.chest_slot": {
-          "collection_index": 44,
-          "offset": [
-            168,
-            73
-          ]
-        }
-      },
-      {
         "lbl_own": {
           "type": "label",
           "anchor_from": "top_left",
           "anchor_to": "top_left",
           "offset": [
-            40,
-            91
+            174,
+            0
           ],
           "text": "ของของคุณ (แตะเพื่อวางคืน)",
           "color": [
@@ -681,11 +280,416 @@
         }
       },
       {
+        "s0@cuff_chest.chest_slot": {
+          "collection_index": 0,
+          "offset": [
+            8,
+            10
+          ]
+        }
+      },
+      {
+        "s1@cuff_chest.chest_slot": {
+          "collection_index": 1,
+          "offset": [
+            24,
+            10
+          ]
+        }
+      },
+      {
+        "s2@cuff_chest.chest_slot": {
+          "collection_index": 2,
+          "offset": [
+            40,
+            10
+          ]
+        }
+      },
+      {
+        "s3@cuff_chest.chest_slot": {
+          "collection_index": 3,
+          "offset": [
+            56,
+            10
+          ]
+        }
+      },
+      {
+        "s4@cuff_chest.chest_slot": {
+          "collection_index": 4,
+          "offset": [
+            72,
+            10
+          ]
+        }
+      },
+      {
+        "s5@cuff_chest.chest_slot": {
+          "collection_index": 5,
+          "offset": [
+            88,
+            10
+          ]
+        }
+      },
+      {
+        "s6@cuff_chest.chest_slot": {
+          "collection_index": 6,
+          "offset": [
+            104,
+            10
+          ]
+        }
+      },
+      {
+        "s7@cuff_chest.chest_slot": {
+          "collection_index": 7,
+          "offset": [
+            120,
+            10
+          ]
+        }
+      },
+      {
+        "s8@cuff_chest.chest_slot": {
+          "collection_index": 8,
+          "offset": [
+            136,
+            10
+          ]
+        }
+      },
+      {
+        "s9@cuff_chest.chest_slot": {
+          "collection_index": 9,
+          "offset": [
+            8,
+            26
+          ]
+        }
+      },
+      {
+        "s10@cuff_chest.chest_slot": {
+          "collection_index": 10,
+          "offset": [
+            24,
+            26
+          ]
+        }
+      },
+      {
+        "s11@cuff_chest.chest_slot": {
+          "collection_index": 11,
+          "offset": [
+            40,
+            26
+          ]
+        }
+      },
+      {
+        "s12@cuff_chest.chest_slot": {
+          "collection_index": 12,
+          "offset": [
+            56,
+            26
+          ]
+        }
+      },
+      {
+        "s13@cuff_chest.chest_slot": {
+          "collection_index": 13,
+          "offset": [
+            72,
+            26
+          ]
+        }
+      },
+      {
+        "s14@cuff_chest.chest_slot": {
+          "collection_index": 14,
+          "offset": [
+            88,
+            26
+          ]
+        }
+      },
+      {
+        "s15@cuff_chest.chest_slot": {
+          "collection_index": 15,
+          "offset": [
+            104,
+            26
+          ]
+        }
+      },
+      {
+        "s16@cuff_chest.chest_slot": {
+          "collection_index": 16,
+          "offset": [
+            120,
+            26
+          ]
+        }
+      },
+      {
+        "s17@cuff_chest.chest_slot": {
+          "collection_index": 17,
+          "offset": [
+            136,
+            26
+          ]
+        }
+      },
+      {
+        "s18@cuff_chest.chest_slot": {
+          "collection_index": 18,
+          "offset": [
+            8,
+            42
+          ]
+        }
+      },
+      {
+        "s19@cuff_chest.chest_slot": {
+          "collection_index": 19,
+          "offset": [
+            24,
+            42
+          ]
+        }
+      },
+      {
+        "s20@cuff_chest.chest_slot": {
+          "collection_index": 20,
+          "offset": [
+            40,
+            42
+          ]
+        }
+      },
+      {
+        "s21@cuff_chest.chest_slot": {
+          "collection_index": 21,
+          "offset": [
+            56,
+            42
+          ]
+        }
+      },
+      {
+        "s22@cuff_chest.chest_slot": {
+          "collection_index": 22,
+          "offset": [
+            72,
+            42
+          ]
+        }
+      },
+      {
+        "s23@cuff_chest.chest_slot": {
+          "collection_index": 23,
+          "offset": [
+            88,
+            42
+          ]
+        }
+      },
+      {
+        "s24@cuff_chest.chest_slot": {
+          "collection_index": 24,
+          "offset": [
+            104,
+            42
+          ]
+        }
+      },
+      {
+        "s25@cuff_chest.chest_slot": {
+          "collection_index": 25,
+          "offset": [
+            120,
+            42
+          ]
+        }
+      },
+      {
+        "s26@cuff_chest.chest_slot": {
+          "collection_index": 26,
+          "offset": [
+            136,
+            42
+          ]
+        }
+      },
+      {
+        "s27@cuff_chest.chest_slot": {
+          "collection_index": 27,
+          "offset": [
+            8,
+            58
+          ]
+        }
+      },
+      {
+        "s28@cuff_chest.chest_slot": {
+          "collection_index": 28,
+          "offset": [
+            24,
+            58
+          ]
+        }
+      },
+      {
+        "s29@cuff_chest.chest_slot": {
+          "collection_index": 29,
+          "offset": [
+            40,
+            58
+          ]
+        }
+      },
+      {
+        "s30@cuff_chest.chest_slot": {
+          "collection_index": 30,
+          "offset": [
+            56,
+            58
+          ]
+        }
+      },
+      {
+        "s31@cuff_chest.chest_slot": {
+          "collection_index": 31,
+          "offset": [
+            72,
+            58
+          ]
+        }
+      },
+      {
+        "s32@cuff_chest.chest_slot": {
+          "collection_index": 32,
+          "offset": [
+            88,
+            58
+          ]
+        }
+      },
+      {
+        "s33@cuff_chest.chest_slot": {
+          "collection_index": 33,
+          "offset": [
+            104,
+            58
+          ]
+        }
+      },
+      {
+        "s34@cuff_chest.chest_slot": {
+          "collection_index": 34,
+          "offset": [
+            120,
+            58
+          ]
+        }
+      },
+      {
+        "s35@cuff_chest.chest_slot": {
+          "collection_index": 35,
+          "offset": [
+            136,
+            58
+          ]
+        }
+      },
+      {
+        "s36@cuff_chest.chest_slot": {
+          "collection_index": 36,
+          "offset": [
+            8,
+            74
+          ]
+        }
+      },
+      {
+        "s37@cuff_chest.chest_slot": {
+          "collection_index": 37,
+          "offset": [
+            24,
+            74
+          ]
+        }
+      },
+      {
+        "s38@cuff_chest.chest_slot": {
+          "collection_index": 38,
+          "offset": [
+            40,
+            74
+          ]
+        }
+      },
+      {
+        "s39@cuff_chest.chest_slot": {
+          "collection_index": 39,
+          "offset": [
+            56,
+            74
+          ]
+        }
+      },
+      {
+        "s40@cuff_chest.chest_slot": {
+          "collection_index": 40,
+          "offset": [
+            72,
+            74
+          ]
+        }
+      },
+      {
+        "s41@cuff_chest.chest_slot": {
+          "collection_index": 41,
+          "offset": [
+            88,
+            74
+          ]
+        }
+      },
+      {
+        "s42@cuff_chest.chest_slot": {
+          "collection_index": 42,
+          "offset": [
+            104,
+            74
+          ]
+        }
+      },
+      {
+        "s43@cuff_chest.chest_slot": {
+          "collection_index": 43,
+          "offset": [
+            120,
+            74
+          ]
+        }
+      },
+      {
+        "s44@cuff_chest.chest_slot": {
+          "collection_index": 44,
+          "offset": [
+            136,
+            74
+          ]
+        }
+      },
+      {
         "s45@cuff_chest.chest_slot": {
           "collection_index": 45,
           "offset": [
-            40,
-            100
+            174,
+            10
           ]
         }
       },
@@ -693,8 +697,8 @@
         "s46@cuff_chest.chest_slot": {
           "collection_index": 46,
           "offset": [
-            56,
-            100
+            190,
+            10
           ]
         }
       },
@@ -702,8 +706,8 @@
         "s47@cuff_chest.chest_slot": {
           "collection_index": 47,
           "offset": [
-            72,
-            100
+            206,
+            10
           ]
         }
       },
@@ -711,8 +715,8 @@
         "s48@cuff_chest.chest_slot": {
           "collection_index": 48,
           "offset": [
-            88,
-            100
+            222,
+            10
           ]
         }
       },
@@ -720,8 +724,8 @@
         "s49@cuff_chest.chest_slot": {
           "collection_index": 49,
           "offset": [
-            104,
-            100
+            238,
+            10
           ]
         }
       },
@@ -729,8 +733,8 @@
         "s50@cuff_chest.chest_slot": {
           "collection_index": 50,
           "offset": [
-            120,
-            100
+            254,
+            10
           ]
         }
       },
@@ -738,8 +742,8 @@
         "s51@cuff_chest.chest_slot": {
           "collection_index": 51,
           "offset": [
-            136,
-            100
+            270,
+            10
           ]
         }
       },
@@ -747,8 +751,8 @@
         "s52@cuff_chest.chest_slot": {
           "collection_index": 52,
           "offset": [
-            152,
-            100
+            286,
+            10
           ]
         }
       },
@@ -756,8 +760,8 @@
         "s53@cuff_chest.chest_slot": {
           "collection_index": 53,
           "offset": [
-            168,
-            100
+            302,
+            10
           ]
         }
       },
@@ -765,8 +769,8 @@
         "s54@cuff_chest.chest_slot": {
           "collection_index": 54,
           "offset": [
-            40,
-            116
+            174,
+            26
           ]
         }
       },
@@ -774,8 +778,8 @@
         "s55@cuff_chest.chest_slot": {
           "collection_index": 55,
           "offset": [
-            56,
-            116
+            190,
+            26
           ]
         }
       },
@@ -783,8 +787,8 @@
         "s56@cuff_chest.chest_slot": {
           "collection_index": 56,
           "offset": [
-            72,
-            116
+            206,
+            26
           ]
         }
       },
@@ -792,8 +796,8 @@
         "s57@cuff_chest.chest_slot": {
           "collection_index": 57,
           "offset": [
-            88,
-            116
+            222,
+            26
           ]
         }
       },
@@ -801,8 +805,8 @@
         "s58@cuff_chest.chest_slot": {
           "collection_index": 58,
           "offset": [
-            104,
-            116
+            238,
+            26
           ]
         }
       },
@@ -810,8 +814,8 @@
         "s59@cuff_chest.chest_slot": {
           "collection_index": 59,
           "offset": [
-            120,
-            116
+            254,
+            26
           ]
         }
       },
@@ -819,8 +823,8 @@
         "s60@cuff_chest.chest_slot": {
           "collection_index": 60,
           "offset": [
-            136,
-            116
+            270,
+            26
           ]
         }
       },
@@ -828,8 +832,8 @@
         "s61@cuff_chest.chest_slot": {
           "collection_index": 61,
           "offset": [
-            152,
-            116
+            286,
+            26
           ]
         }
       },
@@ -837,8 +841,8 @@
         "s62@cuff_chest.chest_slot": {
           "collection_index": 62,
           "offset": [
-            168,
-            116
+            302,
+            26
           ]
         }
       },
@@ -846,8 +850,8 @@
         "s63@cuff_chest.chest_slot": {
           "collection_index": 63,
           "offset": [
-            40,
-            132
+            174,
+            42
           ]
         }
       },
@@ -855,8 +859,8 @@
         "s64@cuff_chest.chest_slot": {
           "collection_index": 64,
           "offset": [
-            56,
-            132
+            190,
+            42
           ]
         }
       },
@@ -864,8 +868,8 @@
         "s65@cuff_chest.chest_slot": {
           "collection_index": 65,
           "offset": [
-            72,
-            132
+            206,
+            42
           ]
         }
       },
@@ -873,8 +877,8 @@
         "s66@cuff_chest.chest_slot": {
           "collection_index": 66,
           "offset": [
-            88,
-            132
+            222,
+            42
           ]
         }
       },
@@ -882,8 +886,8 @@
         "s67@cuff_chest.chest_slot": {
           "collection_index": 67,
           "offset": [
-            104,
-            132
+            238,
+            42
           ]
         }
       },
@@ -891,8 +895,8 @@
         "s68@cuff_chest.chest_slot": {
           "collection_index": 68,
           "offset": [
-            120,
-            132
+            254,
+            42
           ]
         }
       },
@@ -900,8 +904,8 @@
         "s69@cuff_chest.chest_slot": {
           "collection_index": 69,
           "offset": [
-            136,
-            132
+            270,
+            42
           ]
         }
       },
@@ -909,8 +913,8 @@
         "s70@cuff_chest.chest_slot": {
           "collection_index": 70,
           "offset": [
-            152,
-            132
+            286,
+            42
           ]
         }
       },
@@ -918,8 +922,8 @@
         "s71@cuff_chest.chest_slot": {
           "collection_index": 71,
           "offset": [
-            168,
-            132
+            302,
+            42
           ]
         }
       },
@@ -927,8 +931,8 @@
         "s72@cuff_chest.chest_slot": {
           "collection_index": 72,
           "offset": [
-            40,
-            152
+            174,
+            62
           ]
         }
       },
@@ -936,8 +940,8 @@
         "s73@cuff_chest.chest_slot": {
           "collection_index": 73,
           "offset": [
-            56,
-            152
+            190,
+            62
           ]
         }
       },
@@ -945,8 +949,8 @@
         "s74@cuff_chest.chest_slot": {
           "collection_index": 74,
           "offset": [
-            72,
-            152
+            206,
+            62
           ]
         }
       },
@@ -954,8 +958,8 @@
         "s75@cuff_chest.chest_slot": {
           "collection_index": 75,
           "offset": [
-            88,
-            152
+            222,
+            62
           ]
         }
       },
@@ -963,8 +967,8 @@
         "s76@cuff_chest.chest_slot": {
           "collection_index": 76,
           "offset": [
-            104,
-            152
+            238,
+            62
           ]
         }
       },
@@ -972,8 +976,8 @@
         "s77@cuff_chest.chest_slot": {
           "collection_index": 77,
           "offset": [
-            120,
-            152
+            254,
+            62
           ]
         }
       },
@@ -981,8 +985,8 @@
         "s78@cuff_chest.chest_slot": {
           "collection_index": 78,
           "offset": [
-            136,
-            152
+            270,
+            62
           ]
         }
       },
@@ -990,8 +994,8 @@
         "s79@cuff_chest.chest_slot": {
           "collection_index": 79,
           "offset": [
-            152,
-            152
+            286,
+            62
           ]
         }
       },
@@ -999,47 +1003,68 @@
         "s80@cuff_chest.chest_slot": {
           "collection_index": 80,
           "offset": [
-            168,
-            152
+            302,
+            62
           ]
         }
       }
     ]
   },
-  "long_switch": {
-    "type": "panel",
-    "size": [
-      "100%",
-      "100%"
+  "chest_dialog@common_dialogs.main_panel_no_buttons": {
+    "$title_panel": "common_dialogs.standard_title_label",
+    "$title_size": [
+      "100% - 15px",
+      10
     ],
-    "controls": [
+    "$title_max_size": [
+      "100% - 15px",
+      10
+    ],
+    "size": [
+      326,
+      128
+    ],
+    "$text_name": "#title_text",
+    "$title_text_binding_type": "none",
+    "$child_control": "cuff_chest.chest_panel",
+    "layer": 2,
+    "bindings": [
       {
-        "vanilla_panel@server_form.long_form_panel": {
-          "bindings": [
-            {
-              "binding_name": "#title_text"
-            },
-            {
-              "binding_type": "view",
-              "source_property_name": "((#title_text - '§r§c§f§u§f§r') = #title_text)",
-              "target_property_name": "#visible"
-            }
-          ]
-        }
+        "binding_name": "#title_text"
       },
       {
-        "chest_view@cuff_chest.chest_panel": {
-          "bindings": [
-            {
-              "binding_name": "#title_text"
-            },
-            {
-              "binding_type": "view",
-              "source_property_name": "(not ((#title_text - '§r§c§f§u§f§r') = #title_text))",
-              "target_property_name": "#visible"
-            }
-          ]
-        }
+        "binding_type": "view",
+        "source_property_name": "(not ((#title_text - '§r§c§f§u§f§r') = #title_text))",
+        "target_property_name": "#visible"
+      }
+    ]
+  },
+  "vanilla_dialog@common_dialogs.main_panel_no_buttons": {
+    "$title_panel": "common_dialogs.standard_title_label",
+    "$title_size": [
+      "100% - 15px",
+      10
+    ],
+    "$title_max_size": [
+      "100% - 15px",
+      10
+    ],
+    "size": [
+      225,
+      200
+    ],
+    "$text_name": "#title_text",
+    "$title_text_binding_type": "none",
+    "$child_control": "server_form.long_form_panel",
+    "layer": 2,
+    "bindings": [
+      {
+        "binding_name": "#title_text"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "((#title_text - '§r§c§f§u§f§r') = #title_text)",
+        "target_property_name": "#visible"
       }
     ]
   }
