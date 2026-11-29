@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v37";
+const VERSION = "v38";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -23,6 +23,7 @@ const CFG = {
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ (สลับในเกม: /scriptevent cuff:frisk chest|box|form)
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
+  FRISK_CONFIRM: true,   // ถามยืนยันก่อนยึด (หน้าต่าง "คุณต้องการยึด ... หรือไม่" พร้อมรูปไอเท็ม)
   FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
   DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
   COST_MISS: 1,          // ... และต่อการพลาด (ของทนสูงสุด 30)
@@ -1216,8 +1217,26 @@ function openFrisk(p, target, tries) {
       }
       openFrisk(p, target, 0);
     };
-    if (e.amount > 1) askQuantity(p, target, e, doTake, 0);
-    else doTake(1);
+    const proceed = (n) => confirmSeize(p, target, e.name, e.icon, n, () => doTake(n), () => openFrisk(p, target, 0), 0);
+    if (e.amount > 1) askQuantity(p, target, e, proceed, 0);
+    else proceed(1);
+  }).catch(() => {});
+}
+
+// หน้าต่างยืนยัน: "คุณต้องการยึด <ชื่อ> x<จำนวน> จาก <เป้าหมาย> หรือไม่" ปุ่มยึดมีรูปไอเท็มที่จะยึด
+function confirmSeize(p, target, name, icon, n, yes, no, tries) {
+  if (!CFG.FRISK_CONFIRM) return yes();
+  const form = new ActionFormData().title("ยืนยันการยึด");
+  form.body(`§fคุณต้องการยึด §e${name} §fจำนวน §a${n} §fชิ้น\n§fจาก §b${target.name} §fหรือไม่?`);
+  form.button(`§2ยึด ${name} x${n}`, icon);
+  form.button("§cไม่ยึด");
+  form.show(p).then((res) => {
+    if (res.canceled) {
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => confirmSeize(p, target, name, icon, n, yes, no, tries + 1), 10);
+      else no();
+      return;
+    }
+    if (res.selection === 0) yes(); else no();
   }).catch(() => {});
 }
 
@@ -1414,8 +1433,10 @@ function openFriskChest(p, t, tries) {
       }
       openFriskChest(p, t, 0);
     };
-    if (it.amount > 1) askQuantity(p, t, { name: itemLabel(it), amount: it.amount }, doTake, 0);
-    else doTake(1);
+    const nm = itemLabel(it), ic = iconPath(it.typeId);
+    const proceed = (n) => confirmSeize(p, t, nm, ic, n, () => doTake(n), () => openFriskChest(p, t, 0), 0);
+    if (it.amount > 1) askQuantity(p, t, { name: nm, amount: it.amount }, proceed, 0);
+    else proceed(1);
   }).catch(() => {});
 }
 // เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
