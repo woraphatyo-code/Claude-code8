@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v32";
+const VERSION = "v33";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -776,12 +776,29 @@ function tickStuns() {
 const backCuffs = new Map();
 let backCuffsOk = true;
 const yawOf = (p) => { try { return p.getRotation().y; } catch { return 0; } };
-// จุดกุญแจมือด้านหลังในโลก (ใช้เป็นจุดที่โซ่มาต่อ)
+// ทิศลำตัวโดยประมาณ (เกมไม่บอกทิศลำตัว มีแต่ทิศหัน): เดินอยู่ = ลำตัวหันตามหัวเร็วๆ, ยืนนิ่ง = ลำตัวค้างไว้จนหัวหันเกิน 75°
+const bodyYaw = new Map();
+const wrapDeg = (d) => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+function updateBodyYaw(p) {
+  const head = yawOf(p);
+  let b = bodyYaw.get(p.id);
+  if (b === undefined) b = head;
+  let speed = 0;
+  try { const v = p.getVelocity(); speed = Math.hypot(v.x, v.z); } catch {}
+  const d = wrapDeg(head - b);
+  if (speed > 0.03) b += d * 0.3;
+  else if (Math.abs(d) > 75) b += d - Math.sign(d) * 75;
+  b = wrapDeg(b);
+  bodyYaw.set(p.id, b);
+  return b;
+}
+// จุดกุญแจมือที่ข้อมือด้านหลังในโลก (ข้อมือที่ไขว้หลังอยู่หลังตัวราว 7 พิกเซล สูงราว 15 พิกเซล) — จุดที่โซ่มาต่อ
 function backPoint(p) {
-  const yaw = (yawOf(p) * Math.PI) / 180, l = p.location;
-  return { x: l.x + Math.sin(yaw) * 0.32, y: l.y + 0.85, z: l.z - Math.cos(yaw) * 0.32 };
+  const yaw = ((bodyYaw.get(p.id) ?? yawOf(p)) * Math.PI) / 180, l = p.location;
+  return { x: l.x + Math.sin(yaw) * 0.42, y: l.y + 0.94, z: l.z - Math.cos(yaw) * 0.42 };
 }
 function killBackCuffs(id) {
+  bodyYaw.delete(id);
   const e = backCuffs.get(id);
   if (e) { try { e.remove(); } catch {} }
   backCuffs.delete(id);
@@ -796,7 +813,7 @@ function tickBackCuffs() {
       let e = backCuffs.get(id);
       const valid = e && (typeof e.isValid === "function" ? e.isValid() : e.isValid);
       if (!valid) { e = t.dimension.spawnEntity("cuff:back_cuffs", t.location); backCuffs.set(id, e); }
-      e.teleport(t.location, { dimension: t.dimension, rotation: { x: 0, y: yawOf(t) } });
+      e.teleport(t.location, { dimension: t.dimension, rotation: { x: 0, y: updateBodyYaw(t) } });
     } catch { backCuffsOk = false; killBackCuffs(id); return; }
   }
 }
