@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v45";
+const VERSION = "v46";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1119,7 +1119,17 @@ const isEnchanted = (it) => enchantLines(it).length > 0;
 function iconPath(typeId) {
   const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
   if (ns === "cuff") return `textures/items/${name}`;
-  return ICONS[name] || `textures/items/${name}`;
+  if (ICONS[name]) return ICONS[name];
+  // ชื่อไอเท็มที่ไม่อยู่ในตาราง (เช่นสีเตียง/ป้ายผ้า/กล่องชูลเกอร์แบบอื่น) ใช้ไอคอนกลางของมอด
+  const G = "textures/items/cuff_icon_";
+  if (name === "shield") return G + "shield";
+  if (/_bed$|^bed$/.test(name)) return G + "bed";
+  if (/_banner$|^banner$/.test(name) && !/pattern/.test(name)) return G + "banner";
+  if (/_skull$|_head$|skull$/.test(name) && !/helmet|armor/.test(name)) return G + "skull";
+  if (/shulker_box$/.test(name)) return G + "shulker";
+  if (/_door$|^door$/.test(name)) return "textures/items/door_wood";
+  if (name === "map") return "textures/items/map_filled";
+  return `textures/items/${name}`;
 }
 const ARMOR_SLOTS = [
   [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
