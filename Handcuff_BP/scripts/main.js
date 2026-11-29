@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v31";
+const VERSION = "v32";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -209,7 +209,7 @@ system.run(load);
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
 system.runTimeout(() => {
   for (const d of ["overworld", "nether", "the_end"]) {
-    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b"]) {
+    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:back_cuffs"]) {
       try { for (const e of world.getDimension(d).getEntities({ type: t })) { try { e.remove(); } catch {} } } catch {}
     }
   }
@@ -332,6 +332,7 @@ function release(targetId, releaser, escaped = false) {
   endWork(targetId);
   frisks.delete(targetId);
   killChain(targetId);
+  killBackCuffs(targetId);
   save();
   const sndTarget = getPlayer(targetId);
   if (sndTarget) { releaseSounds(sndTarget, releaser, escaped); restoreTag(sndTarget, c); }
@@ -770,6 +771,36 @@ function tickStuns() {
   }
 }
 
+// ===================== กุญแจมือที่ข้อมือด้านหลัง (โมเดลจริงติดตัวผู้ถูกจับ) =====================
+/** captiveId -> เอนทิตีกุญแจมือหลังตัว */
+const backCuffs = new Map();
+let backCuffsOk = true;
+const yawOf = (p) => { try { return p.getRotation().y; } catch { return 0; } };
+// จุดกุญแจมือด้านหลังในโลก (ใช้เป็นจุดที่โซ่มาต่อ)
+function backPoint(p) {
+  const yaw = (yawOf(p) * Math.PI) / 180, l = p.location;
+  return { x: l.x + Math.sin(yaw) * 0.32, y: l.y + 0.85, z: l.z - Math.cos(yaw) * 0.32 };
+}
+function killBackCuffs(id) {
+  const e = backCuffs.get(id);
+  if (e) { try { e.remove(); } catch {} }
+  backCuffs.delete(id);
+}
+function tickBackCuffs() {
+  if (!backCuffsOk) return;
+  for (const id of [...backCuffs.keys()]) if (!captives.has(id) || !getPlayer(id)) killBackCuffs(id);
+  for (const id of captives.keys()) {
+    const t = getPlayer(id);
+    if (!t) continue;
+    try {
+      let e = backCuffs.get(id);
+      const valid = e && (typeof e.isValid === "function" ? e.isValid() : e.isValid);
+      if (!valid) { e = t.dimension.spawnEntity("cuff:back_cuffs", t.location); backCuffs.set(id, e); }
+      e.teleport(t.location, { dimension: t.dimension, rotation: { x: 0, y: yawOf(t) } });
+    } catch { backCuffsOk = false; killBackCuffs(id); return; }
+  }
+}
+
 // ===================== โซ่ล่ามกุญแจมือ =====================
 // คลิกขวาที่ผู้ถูกจับ = ผู้ถือโซ่ล่ามกุญแจมือข้างหนึ่งไว้กับเขา (คลิกอีกครั้งเพื่อปลด)
 // เมื่อโซ่ตึง (ห่างเกิน CHAIN_SLACK) ผู้ถูกจับจะถูกดึงให้เดินตามอย่างช้าๆ ด้วยแรงผลัก ไม่ใช่วาร์ป
@@ -892,7 +923,7 @@ function tickChains() {
     }
     ch.sn = sn;
     const L = CFG.CHAIN_LENGTHS[ch.len];
-    drawChain(c.dimension, { x: lp.x, y: lp.y + 0.9, z: lp.z }, { x: cp.x, y: cp.y + 0.9, z: cp.z }, ch, L, now);
+    drawChain(c.dimension, { x: lp.x, y: lp.y + 0.9, z: lp.z }, backCuffs.has(cid) ? backPoint(c) : { x: cp.x, y: cp.y + 0.9, z: cp.z }, ch, L, now);
     if (now % 15 === 0) animChain(l);
     if (d > L) {
       // แรงดึงแบบควบคุมป้อนกลับ: อยากให้ผู้ถูกล่ามเดินด้วยความเร็วเท่าผู้ล่าม + เร่งเพิ่มตามที่โซ่ยืดเกิน
@@ -1221,6 +1252,21 @@ function askQuantity(p, target, e, done, tries) {
   }).catch(() => {});
 }
 
+// ชั้นสำรอง: ถ้ามีกระสุนหลุดออกมาจากตัวผู้ถูกจับ (และไม่มีผู้เล่นอิสระอยู่ใกล้กว่า) ให้ลบทิ้งทันที
+safeSub(world.afterEvents, "entitySpawn", ({ entity }) => {
+  try {
+    if (!entity || !PROJECTILE_ENTITIES.has(entity.typeId)) return;
+    const l = entity.location;
+    let nearestCap = 9, nearestFree = 9;
+    for (const o of world.getAllPlayers()) {
+      if (o.dimension.id !== entity.dimension.id) continue;
+      const d = Math.hypot(o.location.x - l.x, o.location.y + 1.2 - l.y, o.location.z - l.z);
+      if (captives.has(o.id)) nearestCap = Math.min(nearestCap, d); else nearestFree = Math.min(nearestFree, d);
+    }
+    if (nearestCap < 2.2 && nearestCap <= nearestFree) entity.remove();
+  } catch {}
+});
+
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
   if (stuns.has(a.id)) return;
@@ -1322,8 +1368,23 @@ safeSub(world.beforeEvents, "playerPlaceBlock", (e) => {
   if (isLocked(e.player.id)) e.cancel = true;
 });
 // ถูกช็อตอยู่ = ใช้ไอเท็มไม่ได้เลย
+// ผู้ถูกจับยิง/ปาอะไรไม่ได้ทั้งหมด (ธนู หน้าไม้ ตรีศูล ลูกหิมะ ไข่ มุก ยาปา ขวดเอ็กซ์พี ฯลฯ)
+const CAPTIVE_BANNED = new Set([
+  "bow", "crossbow", "trident", "snowball", "egg", "ender_pearl", "splash_potion", "lingering_potion", "experience_bottle",
+  "wind_charge", "fire_charge", "fishing_rod", "firework_rocket", "ice_bomb", "blue_egg", "brown_egg", "lead", "spear",
+]);
+const PROJECTILE_ENTITIES = new Set([
+  "minecraft:arrow", "minecraft:snowball", "minecraft:egg", "minecraft:ender_pearl", "minecraft:thrown_trident", "minecraft:splash_potion",
+  "minecraft:lingering_potion", "minecraft:xp_bottle", "minecraft:wind_charge_projectile", "minecraft:small_fireball", "minecraft:fireworks_rocket",
+  "minecraft:fishing_hook", "minecraft:ice_bomb",
+]);
+const bannedForCaptive = (item) => !!item && CAPTIVE_BANNED.has(item.typeId.replace(/^minecraft:/, ""));
 safeSub(world.beforeEvents, "itemUse", (e) => {
   const p = e.source;
+  if (p && captives.has(p.id) && bannedForCaptive(e.itemStack)) {
+    e.cancel = true;
+    system.run(() => actionbar(p, "§cมือคุณถูกใส่กุญแจไว้ข้างหลัง ยิง/ปาไม่ได้"));
+  }
   if (p && stuns.has(p.id)) e.cancel = true;
 });
 // คลิกขวาที่บล็อกด้วยไอเท็ม (วางบล็อก/ใช้ของ) — ยกเลิก แล้วถ้าถือเหล็กงัดอยู่ให้นับเป็นการคลิกงัด
@@ -1372,6 +1433,7 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   frisks.delete(playerId);
   for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
   killChain(playerId);
+  killBackCuffs(playerId);
   for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) killChain(cid);
   arrests.delete(playerId);
   for (const [cid, a] of [...arrests]) if (a.targetId === playerId) arrests.delete(cid);
@@ -1534,6 +1596,7 @@ system.runInterval(() => {
     tickWorks();
     tickShots();
     tickCans();
+    tickBackCuffs();
     tickChains();
     tickEats();
     tickFrisks();
