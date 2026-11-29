@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v34";
+const VERSION = "v35";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -209,7 +209,7 @@ system.run(load);
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
 system.runTimeout(() => {
   for (const d of ["overworld", "nether", "the_end"]) {
-    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:back_cuffs"]) {
+    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b"]) {
       try { for (const e of world.getDimension(d).getEntities({ type: t })) { try { e.remove(); } catch {} } } catch {}
     }
   }
@@ -287,7 +287,6 @@ function capture(captor, target) {
   captives.set(target.id, { captorId: captor.id, captorName: captor.name, name: target.name, animReady: now + 30, hp: 100, tag: baseTag(target), cuff: consumeHeld(captor, CUFF_ID) });
   save();
   updateTag(target.id);
-  equipWornCuffs(target);
 
   // ตำรวจทำท่าใส่กุญแจมือ -> คนถูกจับเอามือไขว้ไปข้างหลัง -> ค้างท่า
   animPolice(captor);
@@ -333,10 +332,6 @@ function release(targetId, releaser, escaped = false) {
   endWork(targetId);
   frisks.delete(targetId);
   killChain(targetId);
-  killBackCuffs(targetId);
-  wornOk.delete(targetId);
-  { const tt = getPlayer(targetId); if (tt) stripWornCuffs(tt); }
-  system.runTimeout(sweepWornCuffItems, 5);
   save();
   const sndTarget = getPlayer(targetId);
   if (sndTarget) { releaseSounds(sndTarget, releaser, escaped); restoreTag(sndTarget, c); }
@@ -775,98 +770,17 @@ function tickStuns() {
   }
 }
 
-// ===================== กุญแจมือที่ข้อมือด้านหลัง (โมเดลจริงติดตัวผู้ถูกจับ) =====================
-/** captiveId -> เอนทิตีกุญแจมือหลังตัว */
-const backCuffs = new Map();
-let backCuffsOk = true;
-const wornOk = new Map(); // captiveId -> สวมกุญแจมือจริงอยู่ไหม
-const yawOf = (p) => { try { return p.getRotation().y; } catch { return 0; } };
-// ทิศลำตัวโดยประมาณ (เกมไม่บอกทิศลำตัว มีแต่ทิศหัน): เดินอยู่ = ลำตัวหันตามหัวเร็วๆ, ยืนนิ่ง = ลำตัวค้างไว้จนหัวหันเกิน 75°
-const bodyYaw = new Map();
-const wrapDeg = (d) => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
-function updateBodyYaw(p) {
-  const head = yawOf(p);
-  let b = bodyYaw.get(p.id);
-  if (b === undefined) b = head;
-  let speed = 0;
-  try { const v = p.getVelocity(); speed = Math.hypot(v.x, v.z); } catch {}
-  const d = wrapDeg(head - b);
-  if (speed > 0.03) b += d * 0.3;
-  else if (Math.abs(d) > 75) b += d - Math.sign(d) * 75;
-  b = wrapDeg(b);
-  bodyYaw.set(p.id, b);
-  return b;
-}
-// จุดกุญแจมือที่ข้อมือด้านหลังในโลก (ข้อมือที่ไขว้หลังอยู่หลังตัวราว 7 พิกเซล สูงราว 15 พิกเซล) — จุดที่โซ่มาต่อ
-function backPoint(p) {
-  const yaw = ((bodyYaw.get(p.id) ?? yawOf(p)) * Math.PI) / 180, l = p.location;
-  return { x: l.x + Math.sin(yaw) * 0.42, y: l.y + 0.94, z: l.z - Math.cos(yaw) * 0.42 };
-}
-function killBackCuffs(id) {
-  bodyYaw.delete(id);
-  const e = backCuffs.get(id);
-  if (e) { try { e.remove(); } catch {} }
-  backCuffs.delete(id);
-}
-// ===== กุญแจมือที่ "สวมติดข้อมือจริง" (เหมือนใส่เสื้อเกราะ) =====
-// ไอเท็มกุญแจมือซ่อนที่ใส่ในช่องเกราะที่ว่างของผู้ถูกจับ โมเดลผูกกับกระดูกแขน จึงติดข้อมือและขยับตามท่าทางจริง
-// ถ้าช่องเกราะทั้ง 4 ถูกใช้หมด จะใช้เอนทิตีลอยด้านบนแทน
-const WORN_ORDER = [["legs", EquipmentSlot.Legs], ["feet", EquipmentSlot.Feet], ["head", EquipmentSlot.Head], ["chest", EquipmentSlot.Chest]];
+// ===== เก็บกวาดของเก่า: ระบบกุญแจมือที่ข้อมือถูกลบออกแล้ว (v35) — ลบไอเท็มซ่อนที่อาจค้างจาก v34 เท่านั้น =====
 const isWornCuff = (it) => !!it && it.typeId.startsWith("cuff:worn_cuffs_");
-function equipWornCuffs(t) {
-  try {
-    const eq = t.getComponent("minecraft:equippable");
-    for (const [k, slot] of WORN_ORDER) if (isWornCuff(eq.getEquipment(slot))) return true;
-    for (const [k, slot] of WORN_ORDER) {
-      if (!eq.getEquipment(slot)) { eq.setEquipment(slot, new ItemStack(`cuff:worn_cuffs_${k}`, 1)); return true; }
-    }
-  } catch {}
-  return false;
-}
 function stripWornCuffs(t) {
   try {
     const eq = t.getComponent("minecraft:equippable");
-    for (const [k, slot] of WORN_ORDER) if (isWornCuff(eq.getEquipment(slot))) eq.setEquipment(slot, undefined);
+    for (const slot of [EquipmentSlot.Legs, EquipmentSlot.Feet, EquipmentSlot.Head, EquipmentSlot.Chest]) if (isWornCuff(eq.getEquipment(slot))) eq.setEquipment(slot, undefined);
   } catch {}
   try {
     const inv = t.getComponent("minecraft:inventory").container;
     for (let i = 0; i < inv.size; i++) if (isWornCuff(inv.getItem(i))) inv.setItem(i, undefined);
   } catch {}
-}
-function sweepWornCuffItems() {
-  for (const d of ["overworld", "nether", "the_end"]) {
-    try { for (const e of world.getDimension(d).getEntities({ type: "minecraft:item" })) {
-      try { if (isWornCuff(e.getComponent("minecraft:item").itemStack)) e.remove(); } catch {}
-    } } catch {}
-  }
-}
-
-function tickBackCuffs() {
-  if (!backCuffsOk) return;
-  for (const id of [...backCuffs.keys()]) if (!captives.has(id) || !getPlayer(id)) killBackCuffs(id);
-  const now = system.currentTick;
-  for (const id of captives.keys()) {
-    const t = getPlayer(id);
-    if (!t) continue;
-    // กุญแจมือสวมจริง: ตรวจ/ใส่ใหม่ทุก 10 tick และเก็บสำเนาที่หลุดเข้ากระเป๋า
-    if (now % 10 === 0) {
-      const worn = equipWornCuffs(t);
-      if (worn) {
-        try {
-          const inv = t.getComponent("minecraft:inventory").container;
-          for (let i = 0; i < inv.size; i++) if (isWornCuff(inv.getItem(i))) inv.setItem(i, undefined);
-        } catch {}
-      }
-      wornOk.set(id, worn);
-    }
-    if (wornOk.get(id)) { const old = backCuffs.get(id); if (old) killBackCuffs(id); continue; } // ไม่ต้องใช้เอนทิตีลอย
-    try {
-      let e = backCuffs.get(id);
-      const valid = e && (typeof e.isValid === "function" ? e.isValid() : e.isValid);
-      if (!valid) { e = t.dimension.spawnEntity("cuff:back_cuffs", t.location); backCuffs.set(id, e); }
-      e.teleport(t.location, { dimension: t.dimension, rotation: { x: 0, y: updateBodyYaw(t) } });
-    } catch { backCuffsOk = false; killBackCuffs(id); return; }
-  }
 }
 
 // ===================== โซ่ล่ามกุญแจมือ =====================
@@ -991,7 +905,7 @@ function tickChains() {
     }
     ch.sn = sn;
     const L = CFG.CHAIN_LENGTHS[ch.len];
-    drawChain(c.dimension, { x: lp.x, y: lp.y + 0.9, z: lp.z }, backCuffs.has(cid) ? backPoint(c) : { x: cp.x, y: cp.y + 0.9, z: cp.z }, ch, L, now);
+    drawChain(c.dimension, { x: lp.x, y: lp.y + 0.9, z: lp.z }, { x: cp.x, y: cp.y + 0.9, z: cp.z }, ch, L, now);
     if (now % 15 === 0) animChain(l);
     if (d > L) {
       // แรงดึงแบบควบคุมป้อนกลับ: อยากให้ผู้ถูกล่ามเดินด้วยความเร็วเท่าผู้ล่าม + เร่งเพิ่มตามที่โซ่ยืดเกิน
@@ -1493,7 +1407,6 @@ safeSub(world.afterEvents, "entityDie", ({ deadEntity }) => {
   dropWorksOf(deadEntity.id);
   endStun(deadEntity.id, true);
   if (captives.has(deadEntity.id)) release(deadEntity.id, undefined);
-  system.runTimeout(sweepWornCuffItems, 3);
 });
 safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   dropWorksOf(playerId);
@@ -1502,7 +1415,6 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   frisks.delete(playerId);
   for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
   killChain(playerId);
-  killBackCuffs(playerId);
   for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) killChain(cid);
   arrests.delete(playerId);
   for (const [cid, a] of [...arrests]) if (a.targetId === playerId) arrests.delete(cid);
@@ -1514,7 +1426,8 @@ safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   system.runTimeout(() => {
     try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔ §7| §6by ${WATERMARK}`); } catch {}
     if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
-    else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} stripWornCuffs(player); }
+    else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} }
+    stripWornCuffs(player);
   }, 40);
 });
 
@@ -1665,7 +1578,6 @@ system.runInterval(() => {
     tickWorks();
     tickShots();
     tickCans();
-    tickBackCuffs();
     tickChains();
     tickEats();
     tickFrisks();

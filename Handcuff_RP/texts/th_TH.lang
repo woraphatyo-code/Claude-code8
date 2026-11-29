@@ -51,7 +51,6 @@ item.cuff:search_gloves.name=ถุงมือค้นตัว
 itemGroup.name.cuff_uniforms=เครื่องแบบ (ตำรวจ / โจร / นักโทษ)
 entity.cuff:chain_link_a.name=ข้อโซ่
 entity.cuff:chain_link_b.name=ข้อโซ่
-entity.cuff:back_cuffs.name=กุญแจมือที่ข้อมือ
 item.cuff:worn_cuffs_legs=กุญแจมือ (สวมอยู่)
 item.cuff:worn_cuffs_legs.name=กุญแจมือ (สวมอยู่)
 item.cuff:worn_cuffs_feet=กุญแจมือ (สวมอยู่)
