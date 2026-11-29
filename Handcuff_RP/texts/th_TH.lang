@@ -59,3 +59,4 @@ item.cuff:worn_cuffs_head=กุญแจมือ (สวมอยู่)
 item.cuff:worn_cuffs_head.name=กุญแจมือ (สวมอยู่)
 item.cuff:worn_cuffs_chest=กุญแจมือ (สวมอยู่)
 item.cuff:worn_cuffs_chest.name=กุญแจมือ (สวมอยู่)
+entity.cuff:search_box.name=กล่องค้นตัว

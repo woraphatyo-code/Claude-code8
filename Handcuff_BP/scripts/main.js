@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v35";
+const VERSION = "v36";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -21,6 +21,8 @@ const CFG = {
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
+  FRISK_MODE: "box",     // "box" = กล่องจริงของเกม (เปิดด้วยคลิกขวา) | "form" = หน้าต่างรายการ
+  BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
   FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
   DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
   COST_MISS: 1,          // ... และต่อการพลาด (ของทนสูงสุด 30)
@@ -209,7 +211,7 @@ system.run(load);
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
 system.runTimeout(() => {
   for (const d of ["overworld", "nether", "the_end"]) {
-    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b"]) {
+    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:search_box"]) {
       try { for (const e of world.getDimension(d).getEntities({ type: t })) { try { e.remove(); } catch {} } } catch {}
     }
   }
@@ -1178,7 +1180,7 @@ function tickFrisks() {
     if (t0 >= CFG.FRISK_TICKS) {
       frisks.delete(tid);
       run(s, "playsound random.pop @a ~ ~ ~ 0.8 1.3");
-      openFrisk(s, t, 0);
+      openFriskBox(s, t);
     }
   }
 }
@@ -1249,6 +1251,120 @@ safeSub(world.afterEvents, "entitySpawn", ({ entity }) => {
   } catch {}
 });
 
+// ===================== ค้นตัวแบบ "กล่องจริง" =====================
+// สร้างกล่องชั่วคราว (เอนทิตีที่มีช่องเก็บของ 54 ช่อง) ตรงหน้าผู้ค้น คัดลอกของของเป้าหมายลงกล่อง
+//   แถวบนสุด: เกราะ หัว/ตัว/ขา/เท้า (ช่อง 1-4) และมือรอง (ช่องสุดท้าย) | กลาง: กระเป๋า | ล่างสุด: แถบถือของ
+// ผู้ค้นคลิกขวาที่กล่องเพื่อเปิดหน้าต่างกล่องของเกม หยิบของออกจากกล่อง = ของถูกหักออกจากเป้าหมายจริง
+// (ของที่ใส่เข้ากล่องจะถูกคืนให้ผู้ค้น) ถ้ากล่องเปิดไม่ได้ ให้ย่อตัวแล้วคลิกกล่อง เพื่อใช้หน้าต่างรายการแทน
+/** searcherId -> { entity, targetId, snap[], map[], born } */
+const boxes = new Map();
+const BOX_TYPE = "cuff:search_box";
+function boxMap() {
+  const m = Array(54).fill(null);
+  [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet].forEach((s, i) => { m[i] = { kind: "eq", slot: s }; });
+  m[8] = { kind: "eq", slot: EquipmentSlot.Offhand };
+  for (let i = 9; i < 36; i++) m[i] = { kind: "inv", idx: i };       // กระเป๋า
+  for (let i = 0; i < 9; i++) m[36 + i] = { kind: "inv", idx: i };   // แถบถือของ (แถวล่างสุดของของเป้าหมาย)
+  return m;
+}
+function refGet(t, r) {
+  try {
+    if (r.kind === "inv") return t.getComponent("minecraft:inventory").container.getItem(r.idx);
+    return t.getComponent("minecraft:equippable").getEquipment(r.slot);
+  } catch { return undefined; }
+}
+function refSet(t, r, it) {
+  try {
+    if (r.kind === "inv") t.getComponent("minecraft:inventory").container.setItem(r.idx, it);
+    else t.getComponent("minecraft:equippable").setEquipment(r.slot, it);
+  } catch {}
+}
+const sigOf = (it) => (it ? `${it.typeId}|${it.amount}` : "");
+function endBox(searcherId) {
+  const b = boxes.get(searcherId);
+  if (!b) return;
+  boxes.delete(searcherId);
+  const s = getPlayer(searcherId);
+  try { // ของที่ถูกใส่ค้างในกล่อง คืนให้ผู้ค้น
+    const c = b.entity.getComponent("minecraft:inventory").container;
+    for (let i = 0; i < c.size; i++) {
+      const it = c.getItem(i);
+      if (it && s && !b.map[i]) giveKey(s, it);
+    }
+  } catch {}
+  try { b.entity.remove(); } catch {}
+}
+function openFriskBox(s, t) {
+  if (CFG.FRISK_MODE !== "box" || !CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
+  endBox(s.id);
+  try {
+    const d = s.getViewDirection(), h = s.getHeadLocation();
+    const pos = { x: h.x + d.x * 1.3, y: Math.max(s.location.y, h.y - 0.9 + d.y * 0.5), z: h.z + d.z * 1.3 };
+    const e = s.dimension.spawnEntity(BOX_TYPE, pos);
+    try { e.nameTag = `ค้นตัว ${t.name}`; } catch {}
+    const map = boxMap();
+    const c = e.getComponent("minecraft:inventory").container;
+    const snap = [];
+    for (let i = 0; i < 54; i++) {
+      const it = map[i] ? refGet(t, map[i]) : undefined;
+      snap.push(sigOf(it));
+      if (it) c.setItem(i, it);
+    }
+    boxes.set(s.id, { entity: e, targetId: t.id, snap, map, born: system.currentTick, opened: false });
+    run(s, "playsound random.chestopen @a ~ ~ ~ 0.8 1.1");
+    try { s.sendMessage(`§eค้นตัว ${t.name} เสร็จแล้ว — §a[คลิกขวาที่กล่องตรงหน้า] §eเพื่อเปิดดูของ (ถ้าเปิดไม่ได้ ให้ย่อตัวแล้วคลิกกล่อง)`); } catch {}
+    actionbar(s, "§a[คลิกขวาที่กล่องตรงหน้า] เพื่อเปิดดูของ");
+  } catch {
+    openFrisk(s, t, 0); // เกมไม่รู้จักเอนทิตีกล่อง → ใช้หน้าต่างรายการเดิม
+  }
+}
+function tickBoxes() {
+  const now = system.currentTick;
+  for (const [sid, b] of [...boxes]) {
+    const s = getPlayer(sid), t = getPlayer(b.targetId);
+    let alive = false;
+    try { alive = typeof b.entity.isValid === "function" ? b.entity.isValid() : b.entity.isValid; } catch {}
+    if (!s || !t || !alive || s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 4 || now - b.born > CFG.BOX_SECONDS * 20) { endBox(sid); continue; }
+    let c;
+    try { c = b.entity.getComponent("minecraft:inventory").container; } catch { endBox(sid); continue; }
+    for (let i = 0; i < 54; i++) {
+      const ref = b.map[i];
+      const boxIt = c.getItem(i), boxSig = sigOf(boxIt);
+      if (!ref) { // ช่องที่ไม่ได้ใช้: ใส่อะไรเข้ามา = คืนให้ผู้ค้น
+        if (boxIt) { c.setItem(i, undefined); giveKey(s, boxIt); }
+        continue;
+      }
+      const snapSig = b.snap[i];
+      const cur = refGet(t, ref), curSig = sigOf(cur);
+      if (boxSig === snapSig && curSig === snapSig) continue;
+      if (boxSig !== snapSig) {
+        // ผู้ค้นเปลี่ยนช่องในกล่อง → หักของเป้าหมายตามที่ถูกหยิบออก
+        const typeId = snapSig ? snapSig.split("|")[0] : undefined, amt = snapSig ? Number(snapSig.split("|")[1]) : 0;
+        let removed = 0;
+        if (snapSig) {
+          if (boxIt && boxIt.typeId === typeId) {
+            if (boxIt.amount < amt) removed = amt - boxIt.amount;
+            else if (boxIt.amount > amt) { // ใส่เพิ่มในช่องเดิม → ส่วนเกินคืนผู้ค้น
+              const extra = boxIt.clone(); extra.amount = boxIt.amount - amt; giveKey(s, extra);
+              const keep = boxIt.clone(); keep.amount = amt; c.setItem(i, keep);
+            }
+          } else removed = amt; // หยิบออกหมด หรือสลับเป็นของอื่น
+        }
+        if (boxIt && (!snapSig || boxIt.typeId !== typeId)) { c.setItem(i, undefined); giveKey(s, boxIt); } // ของที่ผู้ค้นวางลงกล่อง = คืนให้
+        if (removed > 0 && cur && cur.typeId === typeId) {
+          if (cur.amount > removed) { cur.amount -= removed; refSet(t, ref, cur); } else refSet(t, ref, undefined);
+          try { t.sendMessage(`§c${s.name} ยึด ${itemLabel({ typeId })} x${removed} ของคุณ`); } catch {}
+        }
+        b.snap[i] = sigOf(c.getItem(i));
+      } else {
+        // เป้าหมายขยับของเอง → อัปเดตกล่องให้ตรง
+        c.setItem(i, cur);
+        b.snap[i] = curSig;
+      }
+    }
+  }
+}
+
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
   if (stuns.has(a.id)) return;
@@ -1284,6 +1400,15 @@ function interrupt(p) {
 // ===================== อีเวนต์ (3 ทางเริ่มจับ: คลิกขวาใส่ตัว / คลิกขวาในอากาศ / ตี) =====================
 safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   dbg(e.player, "interactWithEntity");
+  if (e.target && e.target.typeId === BOX_TYPE) {
+    const b = boxes.get(e.player.id);
+    if (b && e.player.isSneaking) { // กล่องเปิดไม่ได้ → ใช้หน้าต่างรายการแทน
+      const tt = getPlayer(b.targetId);
+      endBox(e.player.id);
+      if (tt) openFrisk(e.player, tt, 0);
+    } else if (b) { b.opened = true; actionbar(e.player, "§7ถ้ากล่องไม่เปิด: ย่อตัว + คลิกกล่อง เพื่อใช้หน้าต่างรายการ"); }
+    return;
+  }
   if (handleClick(e.player, e.itemStack, e.target)) return;
   useOnPlayer(e.player, e.target, e.itemStack);
 });
@@ -1412,6 +1537,8 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   dropWorksOf(playerId);
   stuns.delete(playerId);
   eats.delete(playerId);
+  endBox(playerId);
+  for (const [sid, b] of [...boxes]) if (b.targetId === playerId) endBox(sid);
   frisks.delete(playerId);
   for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
   killChain(playerId);
@@ -1581,6 +1708,7 @@ system.runInterval(() => {
     tickChains();
     tickEats();
     tickFrisks();
+    tickBoxes();
     tickStuns();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {
