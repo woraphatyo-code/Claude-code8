@@ -12,6 +12,9 @@
       },
       {
         "chest@cuff_chest.chest_dialog": {}
+      },
+      {
+        "confirm@cuff_chest.confirm_dialog": {}
       }
     ]
   }
