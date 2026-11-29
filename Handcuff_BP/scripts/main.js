@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v43";
+const VERSION = "v44";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -23,7 +23,6 @@ const CFG = {
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ (สลับในเกม: /scriptevent cuff:frisk chest|box|form)
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
-  FRISK_CONFIRM_STYLE: "big", // "big" = หน้าต่างยืนยันแบบรูปไอเท็มใหญ่ | "simple" = หน้าต่างข้อความธรรมดา (สลับ: /scriptevent cuff:confirm big|simple)
   FRISK_CONFIRM: true,   // ถามยืนยันก่อนยึด (หน้าต่าง "คุณต้องการยึด ... หรือไม่" พร้อมรูปไอเท็ม)
   FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
   DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
@@ -208,7 +207,6 @@ function load() {
     const raw = world.getDynamicProperty(PROP);
     if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) { if (typeof v.hp !== "number") v.hp = 100; captives.set(k, v); }
   } catch {}
-  try { const cs = world.getDynamicProperty("cuff:confirmstyle"); if (cs === "big" || cs === "simple") CFG.FRISK_CONFIRM_STYLE = cs; } catch {}
   try { const m = world.getDynamicProperty("cuff:friskmode"); if (m === "chest" || m === "box" || m === "form") CFG.FRISK_MODE = m; } catch {}
 }
 system.run(load);
@@ -1226,22 +1224,15 @@ function openFrisk(p, target, tries) {
 }
 
 // หน้าต่างยืนยัน: "คุณต้องการยึด <ชื่อ> x<จำนวน> จาก <เป้าหมาย> หรือไม่" ปุ่มยึดมีรูปไอเท็มที่จะยึด
-const CONFIRM_MARK = "§r§c§f§c§f§r";
 function confirmSeize(p, target, name, icon, n, yes, no, tries, kind = "seize") {
   if (!CFG.FRISK_CONFIRM) return yes();
   const back = kind === "return";
-  const big = CFG.FRISK_CONFIRM_STYLE === "big";
-  const form = new ActionFormData().title((big ? CONFIRM_MARK : "") + (back ? "ยืนยันการวางคืน" : "ยืนยันการยึด"));
+  const form = new ActionFormData().title(back ? "ยืนยันการวางคืน" : "ยืนยันการยึด");
   form.body(back
     ? `§fคุณต้องการวางคืน §e${name} §fจำนวน §a${n} §fชิ้น\n§fให้ §b${target.name} §fหรือไม่?`
     : `§fคุณต้องการยึด §e${name} §fจำนวน §a${n} §fชิ้น\n§fจาก §b${target.name} §fหรือไม่?`);
-  if (big) { // แบบรูปใหญ่: รูปไอเท็มอยู่ซ้ายของข้อความ ปุ่มสั้นๆ สองปุ่มด้านล่าง
-    form.button(back ? "§2วางคืน" : "§2ยึด", icon);
-    form.button(back ? "§cไม่วางคืน" : "§cไม่ยึด");
-  } else {
-    form.button(back ? `§2วางคืน ${name} x${n}` : `§2ยึด ${name} x${n}`, icon);
-    form.button(back ? "§cไม่วางคืน" : "§cไม่ยึด");
-  }
+  form.button(back ? `§2วางคืน ${name} x${n}` : `§2ยึด ${name} x${n}`, icon);
+  form.button(back ? "§cไม่วางคืน" : "§cไม่ยึด");
   form.show(p).then((res) => {
     if (res.canceled) {
       if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => confirmSeize(p, target, name, icon, n, yes, no, tries + 1, kind), 10);
@@ -1693,13 +1684,6 @@ safeSub(system.afterEvents, "scriptEventReceive", (ev) => {
   if (ev.id === "cuff:release") {
     const q = ev.message.trim();
     for (const [id, c] of [...captives]) if (q === "all" || c.name === q) release(id, undefined);
-  } else if (ev.id === "cuff:confirm") {
-    const m = ev.message.trim(), p = ev.sourceEntity;
-    if (m === "big" || m === "simple") {
-      CFG.FRISK_CONFIRM_STYLE = m;
-      try { world.setDynamicProperty("cuff:confirmstyle", m); } catch {}
-    }
-    if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] หน้าต่างยืนยันการยึด: ${CFG.FRISK_CONFIRM_STYLE === "big" ? "แบบรูปใหญ่" : "แบบข้อความธรรมดา"}`);
   } else if (ev.id === "cuff:frisk") {
     const m = ev.message.trim();
     const p = ev.sourceEntity;
