@@ -1,0 +1,320 @@
+{
+  "namespace": "cuff_chest",
+  "slot_content": {
+    "type": "panel",
+    "size": [
+      18,
+      18
+    ],
+    "controls": [
+      {
+        "cell": {
+          "type": "image",
+          "texture": "textures/ui/item_cell",
+          "size": [
+            18,
+            18
+          ],
+          "layer": 1
+        }
+      },
+      {
+        "item_image": {
+          "type": "image",
+          "layer": 2,
+          "size": [
+            16,
+            16
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "bindings": [
+            {
+              "binding_name": "#form_button_texture",
+              "binding_name_override": "#texture",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_name": "#form_button_texture_file_system",
+              "binding_name_override": "#texture_file_system",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "count": {
+          "type": "label",
+          "layer": 4,
+          "anchor_from": "bottom_right",
+          "anchor_to": "bottom_right",
+          "offset": [
+            -1,
+            -1
+          ],
+          "size": [
+            "default",
+            "default"
+          ],
+          "text": "#text",
+          "color": [
+            1,
+            1,
+            1
+          ],
+          "shadow": true,
+          "font_scale_factor": 0.75,
+          "bindings": [
+            {
+              "binding_name": "#form_button_text",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "('%.2s' * #form_button_text)",
+              "target_property_name": "#text"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "slot_default": {
+    "type": "panel",
+    "size": [
+      18,
+      18
+    ],
+    "controls": [
+      {
+        "content@cuff_chest.slot_content": {}
+      }
+    ]
+  },
+  "slot_hover": {
+    "type": "panel",
+    "size": [
+      18,
+      18
+    ],
+    "controls": [
+      {
+        "content@cuff_chest.slot_content": {}
+      },
+      {
+        "highlight": {
+          "type": "image",
+          "texture": "textures/ui/highlight_slot",
+          "size": [
+            18,
+            18
+          ],
+          "layer": 5
+        }
+      },
+      {
+        "tooltip": {
+          "type": "panel",
+          "size": [
+            120,
+            12
+          ],
+          "layer": 30,
+          "anchor_from": "top_middle",
+          "anchor_to": "bottom_middle",
+          "offset": [
+            0,
+            0
+          ],
+          "controls": [
+            {
+              "bg": {
+                "type": "image",
+                "texture": "textures/ui/hud_tip_text_background",
+                "size": [
+                  "100%",
+                  "100%"
+                ],
+                "layer": 29
+              }
+            },
+            {
+              "name": {
+                "type": "label",
+                "layer": 31,
+                "anchor_from": "center",
+                "anchor_to": "center",
+                "size": [
+                  "default",
+                  "default"
+                ],
+                "text": "#text",
+                "color": [
+                  1,
+                  1,
+                  1
+                ],
+                "shadow": true,
+                "bindings": [
+                  {
+                    "binding_name": "#form_button_text",
+                    "binding_type": "collection",
+                    "binding_collection_name": "form_buttons"
+                  },
+                  {
+                    "binding_type": "view",
+                    "source_property_name": "(#form_button_text - ('%.2s' * #form_button_text))",
+                    "target_property_name": "#text"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "chest_slot": {
+    "type": "button",
+    "size": [
+      18,
+      18
+    ],
+    "$pressed_button_name": "button.form_button_click",
+    "default_control": "slot_default",
+    "hover_control": "slot_hover",
+    "pressed_control": "slot_default",
+    "locked_control": "slot_default",
+    "button_mappings": [
+      {
+        "from_button_id": "button.menu_select",
+        "to_button_id": "$pressed_button_name",
+        "mapping_type": "pressed"
+      },
+      {
+        "from_button_id": "button.menu_ok",
+        "to_button_id": "$pressed_button_name",
+        "mapping_type": "focused"
+      }
+    ],
+    "bindings": [
+      {
+        "binding_type": "collection_details",
+        "binding_collection_name": "form_buttons"
+      }
+    ],
+    "controls": [
+      {
+        "slot_default@cuff_chest.slot_default": {}
+      },
+      {
+        "slot_hover@cuff_chest.slot_hover": {}
+      }
+    ]
+  },
+  "chest_grid": {
+    "type": "grid",
+    "size": [
+      162,
+      90
+    ],
+    "anchor_from": "top_middle",
+    "anchor_to": "top_middle",
+    "offset": [
+      0,
+      22
+    ],
+    "grid_dimensions": [
+      9,
+      5
+    ],
+    "grid_item_template": "cuff_chest.chest_slot",
+    "collection_name": "form_buttons",
+    "bindings": [
+      {
+        "binding_name": "#form_button_length",
+        "binding_name_override": "#maximum_grid_items"
+      }
+    ]
+  },
+  "chest_panel": {
+    "type": "panel",
+    "size": [
+      "100%",
+      "100%"
+    ],
+    "controls": [
+      {
+        "grid@cuff_chest.chest_grid": {}
+      },
+      {
+        "hint": {
+          "type": "label",
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [
+            0,
+            118
+          ],
+          "text": "แตะไอเท็มเพื่อยึด (เลือกจำนวนได้) · ปิดหน้าต่างเมื่อเสร็จ",
+          "color": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "size": [
+            "default",
+            "default"
+          ]
+        }
+      }
+    ]
+  },
+  "long_switch": {
+    "type": "panel",
+    "size": [
+      "100%",
+      "100%"
+    ],
+    "controls": [
+      {
+        "vanilla_panel@server_form.long_form_panel": {
+          "bindings": [
+            {
+              "binding_name": "#title_text"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "((#title_text - '§r§c§f§u§f§r') = #title_text)",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "chest_view@cuff_chest.chest_panel": {
+          "bindings": [
+            {
+              "binding_name": "#title_text"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#title_text - '§r§c§f§u§f§r') = #title_text))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

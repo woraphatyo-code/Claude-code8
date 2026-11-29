@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v36";
+const VERSION = "v37";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -21,7 +21,7 @@ const CFG = {
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
-  FRISK_MODE: "box",     // "box" = กล่องจริงของเกม (เปิดด้วยคลิกขวา) | "form" = หน้าต่างรายการ
+  FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ (สลับในเกม: /scriptevent cuff:frisk chest|box|form)
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
   FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
   DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
@@ -206,6 +206,7 @@ function load() {
     const raw = world.getDynamicProperty(PROP);
     if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) { if (typeof v.hp !== "number") v.hp = 100; captives.set(k, v); }
   } catch {}
+  try { const m = world.getDynamicProperty("cuff:friskmode"); if (m === "chest" || m === "box" || m === "form") CFG.FRISK_MODE = m; } catch {}
 }
 system.run(load);
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
@@ -1180,7 +1181,7 @@ function tickFrisks() {
     if (t0 >= CFG.FRISK_TICKS) {
       frisks.delete(tid);
       run(s, "playsound random.pop @a ~ ~ ~ 0.8 1.3");
-      openFriskBox(s, t);
+      openFriskAuto(s, t);
     }
   }
 }
@@ -1228,7 +1229,7 @@ function askQuantity(p, target, e, done, tries) {
   form.show(p).then((res) => {
     if (res.canceled) {
       if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => askQuantity(p, target, e, done, tries + 1), 10);
-      else openFrisk(p, target, 0);
+      else reopenFrisk(p, target);
       return;
     }
     const n = Math.max(1, Math.min(max, Math.round(Number(res.formValues && res.formValues[0]) || max)));
@@ -1363,6 +1364,67 @@ function tickBoxes() {
       }
     }
   }
+}
+
+// ===================== ค้นตัวแบบหน้าต่างกล่อง (หน้าจอกล่องของมอด เปิดอัตโนมัติ) =====================
+// ฟอร์มพิเศษที่ชื่อขึ้นต้นด้วย CHEST_MARK จะถูกหน้าจอ (ui/server_form.json ใน RP) วาดเป็นตารางไอเท็มคล้ายกล่อง
+//   แถวบน: เกราะ หัว/ตัว/ขา/เท้า + มือรอง | แถวกลาง: กระเป๋า | แถวล่าง: แถบถือของ
+// แตะช่องไอเท็ม = ยึด (ถ้ามีหลายชิ้นเลือกจำนวนได้) ของหายจากกล่อง = หายจากตัวเป้าหมายจริง ปิดหน้าต่าง = จบ
+// ถ้าหน้าต่างขึ้นว่าง/เพี้ยน สลับโหมดด้วย /scriptevent cuff:frisk form  (หรือ box / chest)
+const CHEST_MARK = "§r§c§f§u§f§r";
+function slotTake(t, ref, n) {
+  const cur = refGet(t, ref);
+  if (!cur) return undefined;
+  const k = Math.max(1, Math.min(n ?? cur.amount, cur.amount));
+  if (k >= cur.amount) { refSet(t, ref, undefined); return cur; }
+  const out = cur.clone(); out.amount = k;
+  cur.amount -= k; refSet(t, ref, cur);
+  return out;
+}
+function reopenFrisk(p, t) {
+  if (CFG.FRISK_MODE === "chest") openFriskChest(p, t, 0);
+  else openFrisk(p, t, 0);
+}
+function openFriskChest(p, t, tries) {
+  if (!getPlayer(t.id)) return;
+  const map = boxMap().slice(0, 45);
+  const items = map.map((r) => (r ? refGet(t, r) : undefined));
+  const form = new ActionFormData().title(`${CHEST_MARK}ค้นตัว ${t.name}`).body(" ");
+  for (let i = 0; i < 45; i++) {
+    const it = items[i];
+    if (!it) { form.button("  "); continue; }
+    const cnt = it.amount > 1 ? String(Math.min(it.amount, 99)).padStart(2, " ") : "  ";
+    form.button(`${cnt}${itemLabel(it)}§r §8x${it.amount}`, iconPath(it.typeId));
+  }
+  form.show(p).then((res) => {
+    if (res.canceled) {
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFriskChest(p, t, tries + 1), 10);
+      return;
+    }
+    const i = res.selection;
+    const it = i !== undefined ? items[i] : undefined;
+    if (!it || !CFG.FRISK_CONFISCATE || !getPlayer(t.id) || p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE + 2) return openFriskChest(p, t, 0);
+    const doTake = (n) => {
+      const taken = slotTake(t, map[i], n);
+      if (taken) {
+        giveKey(p, taken);
+        run(p, "playsound random.pop @a ~ ~ ~ 0.6 1.1");
+        actionbar(p, `§aยึด ${itemLabel(taken)} x${taken.amount} แล้ว`);
+        try { t.sendMessage(`§c${p.name} ยึด ${itemLabel(taken)} x${taken.amount} ของคุณ`); } catch {}
+      }
+      openFriskChest(p, t, 0);
+    };
+    if (it.amount > 1) askQuantity(p, t, { name: itemLabel(it), amount: it.amount }, doTake, 0);
+    else doTake(1);
+  }).catch(() => {});
+}
+// เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
+function openFriskAuto(s, t) {
+  if (CFG.FRISK_MODE === "chest" && CFG.FRISK_CONFISCATE) {
+    try { s.sendMessage("§7(ถ้าหน้าต่างขึ้นว่างหรือเพี้ยน พิมพ์ /scriptevent cuff:frisk form)"); } catch {}
+    return openFriskChest(s, t, 0);
+  }
+  return openFriskBox(s, t);
 }
 
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
@@ -1565,6 +1627,14 @@ safeSub(system.afterEvents, "scriptEventReceive", (ev) => {
   if (ev.id === "cuff:release") {
     const q = ev.message.trim();
     for (const [id, c] of [...captives]) if (q === "all" || c.name === q) release(id, undefined);
+  } else if (ev.id === "cuff:frisk") {
+    const m = ev.message.trim();
+    const p = ev.sourceEntity;
+    if (m === "chest" || m === "box" || m === "form") {
+      CFG.FRISK_MODE = m;
+      try { world.setDynamicProperty("cuff:friskmode", m); } catch {}
+      if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] โหมดค้นตัว: ${m === "chest" ? "หน้าต่างกล่อง (เปิดอัตโนมัติ)" : m === "box" ? "กล่องจริงของเกม (คลิกขวาที่กล่อง)" : "หน้าต่างรายการ"}`);
+    } else if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] โหมดค้นตัวตอนนี้: ${CFG.FRISK_MODE} (ใช้ /scriptevent cuff:frisk chest|box|form)`);
   } else if (ev.id === "cuff:debug") {
     DEBUG = !DEBUG;
     const p = ev.sourceEntity;
