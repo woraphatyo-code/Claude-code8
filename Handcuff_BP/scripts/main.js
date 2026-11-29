@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v30";
+const VERSION = "v31";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -206,6 +206,14 @@ function load() {
   } catch {}
 }
 system.run(load);
+// ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
+system.runTimeout(() => {
+  for (const d of ["overworld", "nether", "the_end"]) {
+    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b"]) {
+      try { for (const e of world.getDimension(d).getEntities({ type: t })) { try { e.remove(); } catch {} } } catch {}
+    }
+  }
+}, 40);
 system.runTimeout(() => { for (const id of captives.keys()) updateTag(id); }, 60);
 
 // ===================== เริ่ม / ยกเลิก / จบการจับ =====================
@@ -323,7 +331,7 @@ function release(targetId, releaser, escaped = false) {
   captives.delete(targetId);
   endWork(targetId);
   frisks.delete(targetId);
-  chains.delete(targetId);
+  killChain(targetId);
   save();
   const sndTarget = getPlayer(targetId);
   if (sndTarget) { releaseSounds(sndTarget, releaser, escaped); restoreTag(sndTarget, c); }
@@ -774,10 +782,19 @@ function hasItemType(p, typeId) {
   for (const sl of slotsOf(p)) if (sl.item.typeId === typeId) return true;
   return false;
 }
+// ลบเอนทิตีข้อโซ่ทั้งหมดของโซ่เส้นนี้ แล้วลบโซ่
+function killChain(captiveId) {
+  const ch = chains.get(captiveId);
+  if (ch && ch.links) {
+    for (const e of ch.links) { try { e.remove(); } catch {} }
+    ch.links = [];
+  }
+  chains.delete(captiveId);
+}
 function detachChain(captiveId, reason) {
   const ch = chains.get(captiveId);
   if (!ch) return;
-  chains.delete(captiveId);
+  killChain(captiveId);
   const c = getPlayer(captiveId), l = getPlayer(ch.leaderId);
   if (c) { actionbar(c, "§aโซ่หลุดจากกุญแจมือคุณแล้ว"); run(c, "playsound random.click @a ~ ~ ~ 0.8 0.7"); }
   if (l && reason) actionbar(l, `§e${reason}`);
@@ -797,7 +814,7 @@ function chainClick(p, item, hint) {
   if (dist(p.location, target.location) > CFG.ACTION_RANGE || p.dimension.id !== target.dimension.id) {
     return actionbar(p, `§cเข้าใกล้ ${target.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
   }
-  chains.set(target.id, { leaderId: p.id, fb: false, lastX: target.location.x, lastZ: target.location.z, still: 0, len: 0, sag: 0, sagV: 0, sn: !!p.isSneaking });
+  chains.set(target.id, { leaderId: p.id, fb: false, lastX: target.location.x, lastZ: target.location.z, still: 0, len: 0, sag: 0, sagV: 0, sn: !!p.isSneaking, links: [] });
   run(p, "playsound armor.equip_chain @a ~ ~ ~ 1 0.9");
   run(p, "playsound random.anvil_land @a ~ ~ ~ 0.3 1.8");
   animChain(p);
@@ -806,6 +823,7 @@ function chainClick(p, item, hint) {
 }
 
 // โซ่ลอยที่เห็นได้: จุดอนุภาคต่อกันเป็นสาย หย่อนเป็นเส้นโค้งตามความหย่อน และแกว่งตามสปริง
+const LINK_SPACING = 0.3; // ระยะห่างระหว่างข้อโซ่ (บล็อก)
 function drawChain(dim, a, b, ch, L, now) {
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
   const len = Math.hypot(dx, dy, dz);
@@ -814,16 +832,40 @@ function drawChain(dim, a, b, ch, L, now) {
   ch.sagV += (target - ch.sag) * 0.25;
   ch.sagV *= 0.72;
   ch.sag += ch.sagV;
+  const sag = Math.max(0, ch.sag);
   const sway = slack > 0 ? Math.sin(now * 0.35) * 0.04 * Math.min(1, slack) : 0;
-  const n = Math.min(48, Math.max(3, Math.ceil(len / 0.28)));
+  const arc = len + (len > 0.1 ? (8 / 3) * (sag * sag) / len : 0);
+  const n = Math.min(40, Math.max(3, Math.ceil(arc / LINK_SPACING)));
+  const pts = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    const pos = { x: a.x + dx * t + sway * Math.sin(Math.PI * t), y: a.y + dy * t - 4 * t * (1 - t) * Math.max(0, ch.sag), z: a.z + dz * t };
-    spark(dim, pos, i % 2 === 0 ? "minecraft:crit_particle" : "minecraft:basic_smoke_particle");
+    pts.push({ x: a.x + dx * t + sway * Math.sin(Math.PI * t), y: a.y + dy * t - 4 * t * (1 - t) * sag, z: a.z + dz * t });
   }
+  if (!ch.noEntity) {
+    // โซ่จริง: เอนทิตีข้อโซ่สลับแนว (a/b) วางเรียงตามเส้นโค้งทุก tick
+    try {
+      while (ch.links.length < n) {
+        const i = ch.links.length;
+        ch.links.push(dim.spawnEntity(i % 2 === 0 ? "cuff:chain_link_a" : "cuff:chain_link_b", pts[i]));
+      }
+      while (ch.links.length > n) { const e = ch.links.pop(); try { e.remove(); } catch {} }
+      for (let i = 0; i < n; i++) {
+        let e = ch.links[i];
+        const valid = typeof e.isValid === "function" ? e.isValid() : e.isValid;
+        if (!valid) { e = dim.spawnEntity(i % 2 === 0 ? "cuff:chain_link_a" : "cuff:chain_link_b", pts[i]); ch.links[i] = e; }
+        const m = { x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2, z: (pts[i].z + pts[i + 1].z) / 2 };
+        e.teleport(m, { facingLocation: pts[i + 1] });
+      }
+      return;
+    } catch {
+      ch.noEntity = true; // เกมไม่รู้จักเอนทิตีข้อโซ่ → สำรองเป็นอนุภาค
+      for (const e of ch.links) { try { e.remove(); } catch {} }
+      ch.links = [];
+    }
+  }
+  for (let i = 0; i <= n; i++) spark(dim, pts[i], i % 2 === 0 ? "minecraft:crit_particle" : "minecraft:basic_smoke_particle");
 }
 
-// ดึงด้วยแรงผลัก (เดินจริง ไม่วาร์ป) — รองรับ API ทั้งแบบเก่า (dx,dz,แรง,แรงแนวตั้ง) และแบบใหม่ (เวกเตอร์)
 function pullToward(c, ch, dx, dz, strength) {
   try { c.applyKnockback(dx, dz, strength, 0); return true; } catch {}
   try { c.applyKnockback({ x: dx * strength, z: dz * strength }, 0); return true; } catch {}
@@ -834,7 +876,7 @@ function tickChains() {
   const now = system.currentTick;
   for (const [cid, ch] of [...chains]) {
     const c = getPlayer(cid), l = getPlayer(ch.leaderId);
-    if (!c || !l || !captives.has(cid)) { chains.delete(cid); continue; }
+    if (!c || !l || !captives.has(cid)) { killChain(cid); continue; }
     if (c.dimension.id !== l.dimension.id) { detachChain(cid, "โซ่ขาด (คนละมิติ)"); continue; }
     if (now % 20 === 0 && !hasItemType(l, CHAIN_ID)) { detachChain(cid, "โซ่หายจากตัวคุณ"); continue; }
     const lp = l.location, cp = c.location;
@@ -1329,8 +1371,8 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   eats.delete(playerId);
   frisks.delete(playerId);
   for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
-  chains.delete(playerId);
-  for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) chains.delete(cid);
+  killChain(playerId);
+  for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) killChain(cid);
   arrests.delete(playerId);
   for (const [cid, a] of [...arrests]) if (a.targetId === playerId) arrests.delete(cid);
 });

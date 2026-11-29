@@ -49,3 +49,5 @@ item.cuff:prison_boots.name=Prisoner Shoes
 item.cuff:search_gloves=Search Gloves
 item.cuff:search_gloves.name=Search Gloves
 itemGroup.name.cuff_uniforms=Uniforms (Police / Robber / Prisoner)
+entity.cuff:chain_link_a.name=Chain Link
+entity.cuff:chain_link_b.name=Chain Link

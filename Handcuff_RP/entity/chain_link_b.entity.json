@@ -1,0 +1,20 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "cuff:chain_link_b",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/chain_link"
+      },
+      "geometry": {
+        "default": "geometry.cuff.chain_link_b"
+      },
+      "render_controllers": [
+        "controller.render.default"
+      ]
+    }
+  }
+}
