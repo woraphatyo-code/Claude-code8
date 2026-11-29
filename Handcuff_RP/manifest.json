@@ -2,12 +2,12 @@
   "format_version": 2,
   "header": {
     "name": "มอดจับตัว - กุญแจมือ (RP)",
-    "description": "ไอเท็มและข้อความ",
+    "description": "ไอเท็มและข้อความ — by Paul99oK",
     "uuid": "24163df4-c56f-4b2c-95d8-aae56782f530",
     "version": [
       1,
       0,
-      26
+      27
     ],
     "min_engine_version": [
       1,
@@ -22,7 +22,7 @@
       "version": [
         1,
         0,
-        26
+        27
       ]
     }
   ],
@@ -32,8 +32,13 @@
       "version": [
         1,
         0,
-        26
+        27
       ]
     }
-  ]
+  ],
+  "metadata": {
+    "authors": [
+      "Paul99oK"
+    ]
+  }
 }

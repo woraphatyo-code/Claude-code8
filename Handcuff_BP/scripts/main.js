@@ -3,7 +3,8 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v26";
+const VERSION = "v27";
+const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
 const CFG = {
@@ -1338,7 +1339,7 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
 safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   if (!initialSpawn) return;
   system.runTimeout(() => {
-    try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔`); } catch {}
+    try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔ §7| §6by ${WATERMARK}`); } catch {}
     if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
     else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} }
   }, 40);

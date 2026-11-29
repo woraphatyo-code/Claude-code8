@@ -2,12 +2,12 @@
   "format_version": 2,
   "header": {
     "name": "มอดจับตัว - กุญแจมือ (BP)",
-    "description": "ระบบจับกุมด้วยกุญแจมือ",
+    "description": "ระบบจับกุมด้วยกุญแจมือ — by Paul99oK",
     "uuid": "afe6c917-6035-490f-97e1-ba7dc3822f5a",
     "version": [
       1,
       0,
-      26
+      27
     ],
     "min_engine_version": [
       1,
@@ -22,7 +22,7 @@
       "version": [
         1,
         0,
-        26
+        27
       ]
     },
     {
@@ -32,7 +32,7 @@
       "version": [
         1,
         0,
-        26
+        27
       ],
       "entry": "scripts/main.js"
     }
@@ -43,7 +43,7 @@
       "version": [
         1,
         0,
-        26
+        27
       ]
     },
     {
@@ -54,5 +54,10 @@
       "module_name": "@minecraft/server-ui",
       "version": "1.3.0"
     }
-  ]
+  ],
+  "metadata": {
+    "authors": [
+      "Paul99oK"
+    ]
+  }
 }

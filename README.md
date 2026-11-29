@@ -1,4 +1,4 @@
-# Handcuff Addon v26
+# Handcuff Addon v27 — by Paul99oK
 
 ไอเท็มทุกชิ้นอยู่หมวด **อุปกรณ์ (Equipment)** ที่เดียวกันในครีเอทีฟ
 
