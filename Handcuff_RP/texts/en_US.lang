@@ -60,3 +60,5 @@ item.cuff:worn_cuffs_head.name=Handcuffs (worn)
 item.cuff:worn_cuffs_chest=Handcuffs (worn)
 item.cuff:worn_cuffs_chest.name=Handcuffs (worn)
 entity.cuff:search_box.name=Search Box
+entity.cuff:search_box_b.name=Search Box
+entity.cuff:search_box_c.name=Search Box

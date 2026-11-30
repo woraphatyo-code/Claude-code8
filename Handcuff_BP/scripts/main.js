@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v49";
+const VERSION = "v50";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -208,13 +208,14 @@ function load() {
     if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) { if (typeof v.hp !== "number") v.hp = 100; captives.set(k, v); }
   } catch {}
   loadIconMap();
+  try { const bv = world.getDynamicProperty("cuff:boxvariant"); if (bv === "a" || bv === "b" || bv === "c") boxVariant = bv; } catch {}
   try { const m = world.getDynamicProperty("cuff:friskmode"); if (m === "chest" || m === "box" || m === "form") CFG.FRISK_MODE = m; } catch {}
 }
 system.run(load);
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
 system.runTimeout(() => {
   for (const d of ["overworld", "nether", "the_end"]) {
-    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:search_box"]) {
+    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:search_box", "cuff:search_box_b", "cuff:search_box_c"]) {
       try { for (const e of world.getDimension(d).getEntities({ type: t })) { try { e.remove(); } catch {} } } catch {}
     }
   }
@@ -1445,7 +1446,11 @@ safeSub(world.afterEvents, "entitySpawn", ({ entity }) => {
 // (ของที่ใส่เข้ากล่องจะถูกคืนให้ผู้ค้น) ถ้ากล่องเปิดไม่ได้ ให้ย่อตัวแล้วคลิกกล่อง เพื่อใช้หน้าต่างรายการแทน
 /** searcherId -> { entity, targetId, snap[], map[], born } */
 const boxes = new Map();
-const BOX_TYPE = "cuff:search_box";
+// กล่องจริงมี 3 แบบ (a/b/c) ต่างกันที่ส่วนประกอบเอนทิตี เพราะผมไม่รู้ว่าเกมรุ่นของคุณเปิดช่องเก็บของเอนทิตีด้วยแบบไหน
+//   a = มีส่วนประกอบ interact | b = ไม่มี interact (ให้เกมเปิดตามปกติ) | c = แบบ b + ตั้งเป็นเอนทิตีที่เชื่อง
+let boxVariant = "a";
+const boxType = () => (boxVariant === "a" ? "cuff:search_box" : `cuff:search_box_${boxVariant}`);
+const isBoxEntity = (e) => !!e && typeof e.typeId === "string" && e.typeId.startsWith("cuff:search_box");
 function boxMap() {
   const m = Array(54).fill(null);
   [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet].forEach((s, i) => { m[i] = { kind: "eq", slot: s }; });
@@ -1487,7 +1492,7 @@ function openFriskBox(s, t) {
   try {
     const d = s.getViewDirection(), h = s.getHeadLocation();
     const pos = { x: h.x + d.x * 1.3, y: Math.max(s.location.y, h.y - 0.9 + d.y * 0.5), z: h.z + d.z * 1.3 };
-    const e = s.dimension.spawnEntity(BOX_TYPE, pos);
+    const e = s.dimension.spawnEntity(boxType(), pos);
     try { e.nameTag = `ค้นตัว ${t.name}`; } catch {}
     const map = boxMap();
     const c = e.getComponent("minecraft:inventory").container;
@@ -1688,13 +1693,13 @@ function interrupt(p) {
 // ===================== อีเวนต์ (3 ทางเริ่มจับ: คลิกขวาใส่ตัว / คลิกขวาในอากาศ / ตี) =====================
 safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   dbg(e.player, "interactWithEntity");
-  if (e.target && e.target.typeId === BOX_TYPE) {
+  if (isBoxEntity(e.target)) {
     const b = boxes.get(e.player.id);
     if (b && e.player.isSneaking) { // กล่องเปิดไม่ได้ → ใช้หน้าต่างรายการแทน
       const tt = getPlayer(b.targetId);
       endBox(e.player.id);
       if (tt) openFrisk(e.player, tt, 0);
-    } else if (b) { b.opened = true; actionbar(e.player, "§7ถ้ากล่องไม่เปิด: ย่อตัว + คลิกกล่อง เพื่อใช้หน้าต่างรายการ"); }
+    } else if (b) { b.opened = true; actionbar(e.player, `§7ถ้ากล่องไม่เปิด: ลอง /scriptevent cuff:box ${boxVariant === "a" ? "b" : boxVariant === "b" ? "c" : "a"} หรือย่อตัว+คลิกกล่อง เพื่อใช้หน้าต่างรายการ`); }
     return;
   }
   if (handleClick(e.player, e.itemStack, e.target)) return;
@@ -1855,6 +1860,15 @@ safeSub(system.afterEvents, "scriptEventReceive", (ev) => {
   if (ev.id === "cuff:release") {
     const q = ev.message.trim();
     for (const [id, c] of [...captives]) if (q === "all" || c.name === q) release(id, undefined);
+  } else if (ev.id === "cuff:box") {
+    const m = ev.message.trim(), p = ev.sourceEntity;
+    if (m === "a" || m === "b" || m === "c") {
+      boxVariant = m;
+      try { world.setDynamicProperty("cuff:boxvariant", m); } catch {}
+    }
+    CFG.FRISK_MODE = "box";
+    try { world.setDynamicProperty("cuff:friskmode", "box"); } catch {}
+    if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] โหมดค้นตัว = กล่องจริง (แบบ ${boxVariant}) — ค้นตัวครบ 3 วินาที แล้วคลิกขวาที่กล่องตรงหน้าเพื่อเปิด ถ้าไม่เปิด ลองแบบอื่น: /scriptevent cuff:box a, b หรือ c`);
   } else if (ev.id === "cuff:icons") {
     const p = ev.sourceEntity;
     if (p && p.typeId === "minecraft:player") handleIconsCommand(p, ev.message);
