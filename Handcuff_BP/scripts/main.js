@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v53";
+const VERSION = "v54";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1949,21 +1949,16 @@ function tickPrompts() {
   }
 }
 
+// แต่ละส่วนของลูปแยก try/catch ของตัวเอง: ถ้าส่วนใดพัง (เช่น API ต่างรุ่น) ส่วนอื่นยังทำงานต่อ เช่นตัวนับเวลาค้นตัว
+const TICKERS = [
+  ["จับกุม", tickArrests], ["ผู้ถูกจับ", tickCaptives], ["พัง/ซ่อมกุญแจ", tickWorks], ["ปืนช็อต", tickShots], ["ระเบิดไฟฟ้า", tickCans],
+  ["โซ่", tickChains], ["กินกระป๋องหลอก", tickEats], ["ค้นตัว", tickFrisks], ["กล่องค้นตัว", tickBoxes], ["หน้าต่างค้นตัว", tickViews], ["ช็อต", tickStuns],
+];
 system.runInterval(() => {
-  try {
-    tickArrests();
-    tickCaptives();
-    tickWorks();
-    tickShots();
-    tickCans();
-    tickChains();
-    tickEats();
-    tickFrisks();
-    tickBoxes();
-    tickViews();
-    tickStuns();
-    if (system.currentTick % 4 === 0) tickPrompts();
-  } catch (err) {
-    reportError("ในลูปหลัก", err);
+  for (const [name, fn] of TICKERS) {
+    try { fn(); } catch (err) { reportError(`ในลูป(${name})`, err); }
+  }
+  if (system.currentTick % 4 === 0) {
+    try { tickPrompts(); } catch (err) { reportError("ในลูป(ข้อความเล็ง)", err); }
   }
 });

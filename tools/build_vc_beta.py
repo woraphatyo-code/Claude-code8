@@ -15,7 +15,7 @@ m["dependencies"] = [d for d in m["dependencies"] if d.get("module_name") != "@m
 for d in m["dependencies"]:
     if d.get("module_name") == "@minecraft/server":
         d["version"] = ver
-m["header"]["name"] += " [VC beta]"
+m["header"]["name"] += f" [beta {ver}]"
 open(mp, "w").write(json.dumps(m, indent=2, ensure_ascii=False) + "\n")
 jp = os.path.join(tmp, "Handcuff_BP", "scripts", "main.js")
 js = open(jp).read()
