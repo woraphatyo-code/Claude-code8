@@ -1,9 +1,9 @@
-import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
+import { world, system, ItemStack, EquipmentSlot, ItemTypes } from "@minecraft/server";
 import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v48";
+const VERSION = "v49";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1118,41 +1118,45 @@ function enchantLines(it) {
 }
 const isEnchanted = (it) => enchantLines(it).length > 0;
 
-// ===================== ตั้งรูปไอเท็มของมอดอื่น (ตัวช่วยเลือกรูป) =====================
-// เกมไม่ให้แอดออนอ่านไฟล์รูปของมอดอื่น/ตรวจว่ามีไฟล์รูปอยู่จริงไหม จึงให้ "คนมองเห็น" เป็นคนเลือกแทน:
-//   /scriptevent cuff:icons            → เปิดตัวช่วยเลือกรูปให้ไอเท็มที่ยังไม่มีรูป (ที่เจอจากการค้นตัว)
-//   /scriptevent cuff:icons <typeId>   → ตั้งรูปให้ไอเท็มนั้นโดยตรง (เช่น othermod:cool_gun)
-//   /scriptevent cuff:icons list       → ดูรายการที่ตั้งไว้ | /scriptevent cuff:icons reset <typeId|all>
-// ตัวช่วยจะแสดงรูปจากชื่อไฟล์ที่เป็นไปได้หลายแบบ ช่องที่รูปถูกจะเห็นเป็นรูปไอเท็ม ช่องที่ผิดจะเป็นสีม่วง-ดำ แตะช่องที่ถูก ระบบจำไว้ตลอด
-let iconMap = {};              // typeId -> path (บันทึกในโลก)
+// ===================== ตั้งรูปไอเท็มของมอดอื่น (เลือกครั้งเดียวต่อมอด แล้วทั้งมอดอัตโนมัติ) =====================
+// เกมไม่ให้แอดออนอ่านไฟล์รูปของมอดอื่น/ตรวจว่าไฟล์รูปมีจริงไหม แต่มอดหนึ่งๆ ตั้งชื่อโฟลเดอร์รูปเป็นแบบเดียวกันทั้งมอด
+// จึงให้คนเลือก "แบบ" ที่ถูกเพียงครั้งเดียวต่อมอด (แตะช่องที่รูปขึ้นถูก) แล้วระบบใช้แบบนั้นกับไอเท็มทุกชิ้นของมอดนั้นเอง
+//   /scriptevent cuff:icons scan       → สแกนไอเท็มของมอดอื่นทั้งหมดในโลกอัตโนมัติ แล้วเปิดตัวช่วยเลือกรูปทีละมอด
+//   /scriptevent cuff:icons            → เปิดตัวช่วยเลือกรูปสำหรับไอเท็มที่ยังไม่มีรูป (ที่เจอจากการค้นตัว/สแกน)
+//   /scriptevent cuff:icons <typeId>   → ตั้งรูปให้ไอเท็มนั้นโดยเฉพาะ (เช่น othermod:cool_gun)
+//   /scriptevent cuff:icons list | reset <typeId|namespace|all>
+let iconMap = {};              // typeId -> path (ไอเท็มเดี่ยว)
+let nsPattern = {};            // namespace -> แบบ path เช่น "textures/items/{name}" (ใช้กับทุกไอเท็มของมอดนั้น)
 const seenUnknown = new Set(); // typeId ที่เจอแล้วยังไม่มีรูป
 const skippedIcons = new Set();
-function saveIconMap() { try { world.setDynamicProperty("cuff:iconmap", JSON.stringify(iconMap)); } catch {} }
+function saveIconMap() { try { world.setDynamicProperty("cuff:iconmap", JSON.stringify(iconMap)); world.setDynamicProperty("cuff:iconpat", JSON.stringify(nsPattern)); } catch {} }
 function loadIconMap() {
-  try {
-    const raw = world.getDynamicProperty("cuff:iconmap");
-    if (typeof raw === "string") iconMap = JSON.parse(raw) || {};
-  } catch {}
+  try { const raw = world.getDynamicProperty("cuff:iconmap"); if (typeof raw === "string") iconMap = JSON.parse(raw) || {}; } catch {}
+  try { const raw = world.getDynamicProperty("cuff:iconpat"); if (typeof raw === "string") nsPattern = JSON.parse(raw) || {}; } catch {}
 }
-function iconCandidates(typeId) {
-  const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
-  const list = [
-    `textures/items/${name}`, `textures/item/${name}`, `textures/items/${ns}/${name}`, `textures/${ns}/items/${name}`, `textures/${ns}/item/${name}`,
-    `textures/${ns}/${name}`, `textures/items/${ns}_${name}`, `textures/blocks/${name}`, `textures/block/${name}`, `textures/ui/${name}`, `textures/${name}`,
-    `textures/items/weapons/${name}`, `textures/items/tools/${name}`, `textures/items/${name}_icon`, `textures/items/icon_${name}`,
-  ];
-  return [...new Set(list)];
-}
+const fillPattern = (tpl, ns, name) => tpl.replace(/\{ns\}/g, ns).replace(/\{name\}/g, name);
+const splitId = (typeId) => (typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId]);
+const PATTERNS = [
+  "textures/items/{name}", "textures/item/{name}", "textures/items/{ns}/{name}", "textures/{ns}/items/{name}", "textures/{ns}/item/{name}",
+  "textures/{ns}/{name}", "textures/items/{ns}_{name}", "textures/blocks/{name}", "textures/block/{name}", "textures/ui/{name}", "textures/{name}",
+  "textures/items/weapons/{name}", "textures/items/tools/{name}", "textures/items/{name}_icon", "textures/items/icon_{name}",
+];
+const hasIcon = (id) => !!iconMap[id] || !!nsPattern[splitId(id)[0]];
 function nextUnknown() {
-  for (const id of seenUnknown) if (!iconMap[id] && !skippedIcons.has(id)) return id;
+  for (const id of seenUnknown) if (!hasIcon(id) && !skippedIcons.has(id)) return id;
+  return undefined;
+}
+// แปลง path ที่พิมพ์เองให้เป็นแบบ (แทนชื่อไอเท็มด้วย {name}) ใช้กับทั้งมอดได้
+function patternFromTyped(path, ns, name) {
+  if (path.includes(name)) return path.split(name).join("{name}");
   return undefined;
 }
 function showIconPicker(p, typeId, tries) {
   if (!typeId) return actionbar(p, "§aไม่มีไอเท็มที่รอตั้งรูปแล้ว");
-  const cands = iconCandidates(typeId);
+  const [ns, name] = splitId(typeId);
   const form = new ActionFormData().title("ตั้งรูปไอเท็ม");
-  form.body(`§fไอเท็ม: §e${typeId}\n§7แตะปุ่มที่ "รูปไอเท็มขึ้นถูก" (ปุ่มที่เป็นสีม่วง-ดำ = ผิด)\n§7ไม่มีปุ่มไหนถูก → เลือก "พิมพ์ path เอง" หรือ "ข้าม"`);
-  for (const c of cands) form.button(c, c);
+  form.body(`§fไอเท็ม: §e${typeId}\n§7แตะปุ่มที่ "รูปไอเท็มขึ้นถูก" (ปุ่มที่เป็นสีม่วง-ดำ = ผิด)\n§7ระบบจะใช้แบบเดียวกันกับไอเท็มทุกชิ้นของมอด §b${ns}§7 อัตโนมัติ\n§7ไม่มีปุ่มไหนถูก → "พิมพ์ path เอง" หรือ "ข้าม"`);
+  for (const t of PATTERNS) form.button(fillPattern(t, ns, name), fillPattern(t, ns, name));
   form.button("§eพิมพ์ path เอง");
   form.button("§7ข้ามไอเท็มนี้ (ใช้ไอคอน ?)");
   form.show(p).then((res) => {
@@ -1162,19 +1166,25 @@ function showIconPicker(p, typeId, tries) {
     }
     const i = res.selection;
     const proceed = () => system.run(() => showIconPicker(p, nextUnknown(), 0));
-    if (i < cands.length) {
-      iconMap[typeId] = cands[i]; saveIconMap(); seenUnknown.delete(typeId);
-      try { p.sendMessage(`§a[มอดจับตัว] ตั้งรูป ${typeId} = ${cands[i]} แล้ว`); } catch {}
+    const say3 = (t) => { try { p.sendMessage(`§a[มอดจับตัว] ${t}`); } catch {} };
+    if (i < PATTERNS.length) {
+      nsPattern[ns] = PATTERNS[i]; saveIconMap(); seenUnknown.delete(typeId);
+      const n = [...seenUnknown].filter((x) => splitId(x)[0] === ns).length;
+      say3(`ตั้งแบบรูปของมอด ${ns} = ${PATTERNS[i]} แล้ว (ใช้กับไอเท็มทุกชิ้นของมอดนี้${n ? ` รวม ${n} ชิ้นที่เจอ` : ""} อัตโนมัติ)`);
+      for (const x of [...seenUnknown]) if (splitId(x)[0] === ns) seenUnknown.delete(x);
       return proceed();
     }
-    if (i === cands.length) { // พิมพ์เอง
+    if (i === PATTERNS.length) { // พิมพ์เอง
       const mf = new ModalFormData().title("พิมพ์ path ของรูป");
-      mf.textField(`ไอเท็ม ${typeId}\nเช่น textures/items/cool_gun (ไม่ต้องใส่ .png)`, "textures/items/...", cands[0]);
+      mf.textField(`ไอเท็ม ${typeId}\nเช่น textures/items/cool_gun (ไม่ต้องใส่ .png)`, "textures/items/...", fillPattern(PATTERNS[0], ns, name));
       mf.show(p).then((r2) => {
         if (!r2.canceled && r2.formValues && String(r2.formValues[0]).trim()) {
           const v = String(r2.formValues[0]).trim().replace(/\.png$/i, "");
-          iconMap[typeId] = v; saveIconMap(); seenUnknown.delete(typeId);
-          try { p.sendMessage(`§a[มอดจับตัว] ตั้งรูป ${typeId} = ${v} แล้ว`); } catch {}
+          iconMap[typeId] = v; seenUnknown.delete(typeId);
+          const pat = patternFromTyped(v, ns, name);
+          if (pat) { nsPattern[ns] = pat; for (const x of [...seenUnknown]) if (splitId(x)[0] === ns) seenUnknown.delete(x); }
+          saveIconMap();
+          say3(`ตั้งรูป ${typeId} = ${v} แล้ว${pat ? ` และใช้แบบ ${pat} กับทั้งมอด ${ns}` : ""}`);
         }
         proceed();
       }).catch(() => {});
@@ -1184,23 +1194,44 @@ function showIconPicker(p, typeId, tries) {
     proceed();
   }).catch(() => {});
 }
+function scanModItems() {
+  let n = 0;
+  try {
+    for (const t of ItemTypes.getAll()) {
+      const id = t.id;
+      const ns = splitId(id)[0];
+      if (ns === "minecraft" || ns === "cuff") continue;
+      if (!hasIcon(id)) { seenUnknown.add(id); n++; }
+    }
+  } catch {}
+  return n;
+}
 function handleIconsCommand(p, msg) {
   const parts = msg.trim().split(/\s+/).filter(Boolean);
   const say2 = (t) => { try { p.sendMessage(`§e[มอดจับตัว] ${t}`); } catch {} };
   if (parts[0] === "list") {
-    const ids = Object.keys(iconMap);
-    return say2(ids.length ? `ตั้งรูปไว้ ${ids.length} รายการ:\n` + ids.map((k) => `§7${k} §f→ ${iconMap[k]}`).join("\n") : "ยังไม่ได้ตั้งรูปอะไรเลย");
+    const ids = Object.keys(iconMap), nss = Object.keys(nsPattern);
+    return say2((nss.length || ids.length) ? `แบบรูปต่อมอด ${nss.length} รายการ:\n` + nss.map((k) => `§7${k} §f→ ${nsPattern[k]}`).join("\n") + `\nไอเท็มเดี่ยว ${ids.length} รายการ:\n` + ids.map((k) => `§7${k} §f→ ${iconMap[k]}`).join("\n") : "ยังไม่ได้ตั้งรูปอะไรเลย");
   }
   if (parts[0] === "reset") {
-    if (parts[1] === "all") { iconMap = {}; saveIconMap(); skippedIcons.clear(); return say2("ลบรูปที่ตั้งไว้ทั้งหมดแล้ว"); }
+    if (parts[1] === "all") { iconMap = {}; nsPattern = {}; saveIconMap(); skippedIcons.clear(); return say2("ลบรูปที่ตั้งไว้ทั้งหมดแล้ว"); }
     if (parts[1] && iconMap[parts[1]]) { delete iconMap[parts[1]]; saveIconMap(); return say2(`ลบรูปของ ${parts[1]} แล้ว`); }
-    return say2("ใช้: cuff:icons reset <typeId|all>");
+    if (parts[1] && nsPattern[parts[1]]) { delete nsPattern[parts[1]]; saveIconMap(); return say2(`ลบแบบรูปของมอด ${parts[1]} แล้ว`); }
+    return say2("ใช้: cuff:icons reset <typeId|namespace|all>");
+  }
+  if (parts[0] === "scan") {
+    skippedIcons.clear();
+    const n = scanModItems();
+    const nsList = [...new Set([...seenUnknown].filter((x) => !hasIcon(x)).map((x) => splitId(x)[0]))];
+    if (!nsList.length) return say2("ไม่พบไอเท็มของมอดอื่นที่ยังไม่มีรูป");
+    say2(`สแกนเจอไอเท็มจากมอดอื่น ${n} ชิ้น ใน ${nsList.length} มอด (${nsList.join(", ")}) — ปิดแชท แล้วเลือกรูปที่ถูกครั้งเดียวต่อมอด`);
+    return showIconPicker(p, nextUnknown(), 0);
   }
   if (parts[0]) { skippedIcons.delete(parts[0]); return showIconPicker(p, parts[0], 0); }
   skippedIcons.clear();
   const n = nextUnknown();
-  if (!n) return say2("ไม่มีไอเท็มที่รอตั้งรูป (ค้นตัวเพื่อให้ระบบเจอไอเท็มที่ไม่มีรูปก่อน หรือระบุ typeId เช่น cuff:icons othermod:cool_gun)");
-  say2(`เจอไอเท็มที่ยังไม่มีรูป ${[...seenUnknown].filter((x) => !iconMap[x]).length} ชนิด — ปิดแชทเพื่อเลือกรูปครับ`);
+  if (!n) return say2("ไม่มีไอเท็มที่รอตั้งรูป (ลอง /scriptevent cuff:icons scan เพื่อสแกนไอเท็มของมอดอื่นทั้งหมด หรือระบุ typeId เช่น cuff:icons othermod:cool_gun)");
+  say2(`เจอไอเท็มที่ยังไม่มีรูป ${[...seenUnknown].filter((x) => !hasIcon(x)).length} ชนิด — ปิดแชทเพื่อเลือกรูปครับ`);
   showIconPicker(p, n, 0);
 }
 
@@ -1211,8 +1242,8 @@ function iconPath(typeId) {
   const G = "textures/items/cuff_icon_";
   const unknown = () => { seenUnknown.add(typeId); return G + "unknown"; };
   if (ns === "cuff") return `textures/items/${name}`;
-  // ไอเท็มจากมอดอื่น: ไม่รู้ว่ารูปอยู่ไหน → ไอคอน ? (ตั้งรูปได้ด้วย /scriptevent cuff:icons)
-  if (ns !== "minecraft") return unknown();
+  // ไอเท็มจากมอดอื่น: ใช้แบบรูปที่ผู้เล่นเลือกไว้ต่อมอด ถ้ายังไม่ได้เลือก → ไอคอน ? (ตั้งได้ด้วย /scriptevent cuff:icons)
+  if (ns !== "minecraft") return nsPattern[ns] ? fillPattern(nsPattern[ns], ns, name) : unknown();
   if (name === "shield") return G + "shield";
   if (ICONS[name]) return ICONS[name];
   if (/_bed$|^bed$/.test(name)) return G + "bed";
@@ -1614,8 +1645,8 @@ function openFriskAuto(s, t) {
     startView(s, t);
     openFriskChest(s, t, 0);
     system.runTimeout(() => {
-      const n = [...seenUnknown].filter((x) => !iconMap[x]).length;
-      if (n > 0) { try { s.sendMessage(`§e[มอดจับตัว] เจอไอเท็มที่ยังไม่มีรูป ${n} ชนิด (แสดงเป็น ?) — พิมพ์ /scriptevent cuff:icons เพื่อเลือกรูปให้`); } catch {} }
+      const n = [...seenUnknown].filter((x) => !hasIcon(x)).length;
+      if (n > 0) { try { s.sendMessage(`§e[มอดจับตัว] เจอไอเท็มที่ยังไม่มีรูป ${n} ชนิด (แสดงเป็น ?) — พิมพ์ /scriptevent cuff:icons scan เพื่อเลือกรูปให้ทั้งมอดในครั้งเดียว`); } catch {} }
     }, 10);
     return;
   }
