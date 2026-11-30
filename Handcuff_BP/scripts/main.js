@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v52";
+const VERSION = "v53";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -78,18 +78,34 @@ const captives = new Map();
 
 // ===================== ตัวช่วย =====================
 // subscribe แบบปลอดภัย: ถ้าเวอร์ชันเกมไม่มีอีเวนต์นี้ สคริปต์จะไม่พังทั้งก้อน
+// ===== ตัวช่วยวินิจฉัย: บอกในแชทถ้าเหตุการณ์ใดใช้ไม่ได้ หรือเกิดข้อผิดพลาดในมอด (ช่วยหาสาเหตุเมื่อ "กดแล้วไม่มีอะไรเกิดขึ้น") =====
+const missingEvents = [];
+const errorLog = [];
+let errorShown = 0;
+function reportError(tag, err) {
+  const msg = `${tag}: ${err && err.message ? err.message : err}`;
+  console.warn(`[cuff] ${msg}`);
+  if (errorLog.includes(msg)) return;
+  errorLog.push(msg);
+  if (errorShown >= 6) return;
+  errorShown++;
+  try { for (const p of world.getAllPlayers()) p.sendMessage(`§c[มอดจับตัว] ข้อผิดพลาด ${msg}`); } catch {}
+}
+// subscribe แบบปลอดภัย: ถ้าเวอร์ชันเกมไม่มีอีเวนต์นี้ สคริปต์จะไม่พังทั้งก้อน
 function safeSub(group, name, fn) {
   try {
     const ev = group && group[name];
     if (!ev || typeof ev.subscribe !== "function") {
+      missingEvents.push(name);
       console.warn(`[cuff] event not available: ${name}`);
       return false;
     }
     ev.subscribe((e) => {
-      try { fn(e); } catch (err) { console.warn(`[cuff] error in ${name}: ${err}`); }
+      try { fn(e); } catch (err) { reportError(`ใน ${name}`, err); }
     });
     return true;
   } catch (err) {
+    missingEvents.push(name);
     console.warn(`[cuff] subscribe failed for ${name}: ${err}`);
     return false;
   }
@@ -1598,6 +1614,18 @@ safeSub(world.afterEvents, "virtualContainerClose", (e) => {
   }
 });
 
+// ทางสำรองสำหรับการคลิกขวา (เผื่ออีเวนต์ after ของรุ่นทดลองไม่ทำงาน): ใช้ beforeEvents แล้วเลื่อนไปทำใน tick ถัดไป (กันซ้ำด้วยตัวกันคลิกซ้ำ)
+safeSub(world.beforeEvents, "playerInteractWithEntity", (e) => {
+  const p = e.player, item = e.itemStack, target = e.target;
+  if (!p || !target) return;
+  if (isGlove(item) || isTool(item) || isChain(item)) system.run(() => handleClick(p, item, target));
+});
+safeSub(world.beforeEvents, "itemUse", (e) => {
+  const p = e.source, item = e.itemStack;
+  if (!p || p.typeId !== "minecraft:player") return;
+  if (isGlove(item)) system.run(() => handleClick(p, item));
+});
+
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
   if (stuns.has(a.id)) return;
@@ -1787,6 +1815,8 @@ safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   if (!initialSpawn) return;
   system.runTimeout(() => {
     try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔ §7| §6by ${WATERMARK}`); } catch {}
+    try { player.sendMessage(`§7API: VirtualContainer ${vcAvailable() ? "§aพร้อมใช้" : "§eไม่มี (ใช้กล่องจริง)"}§7 · โหมดค้นตัว ${CFG.FRISK_MODE}`); } catch {}
+    if (missingEvents.length) { try { player.sendMessage(`§c[มอดจับตัว] เหตุการณ์ที่เกมนี้ไม่มี: ${[...new Set(missingEvents)].join(", ")}`); } catch {} }
     if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
     else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} }
     stripWornCuffs(player);
@@ -1934,6 +1964,6 @@ system.runInterval(() => {
     tickStuns();
     if (system.currentTick % 4 === 0) tickPrompts();
   } catch (err) {
-    console.warn(`[cuff] tick error: ${err}`);
+    reportError("ในลูปหลัก", err);
   }
 });
