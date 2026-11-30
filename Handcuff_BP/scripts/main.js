@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v46";
+const VERSION = "v47";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1085,6 +1085,8 @@ const ITEM_TH = {
 function itemLabel(it) {
   if (it.nameTag) return it.nameTag.replace(/\n.*/s, "");
   if (ITEM_TH[it.typeId]) return ITEM_TH[it.typeId];
+  const m = it.typeId.match(/^([^:]+):(.+)$/);
+  if (m && m[1] !== "minecraft") return `${m[2].replace(/_/g, " ")} §8[${m[1]}]§r`; // ไอเท็มจากมอดอื่น: ใส่ชื่อมอดต่อท้าย
   return it.typeId.replace(/^[^:]+:/, "").replace(/_/g, " ");
 }
 // ===== เอนชาร์จ: บอกว่าไอเท็มเอนชาร์จ และเอนชาร์จอะไรระดับไหน =====
@@ -1118,18 +1120,20 @@ const isEnchanted = (it) => enchantLines(it).length > 0;
 // ไอคอนไอเท็มในหน้าต่างค้นตัว: ไอเท็มของมอดนี้ใช้ไฟล์ของเราเอง, ไอเท็มของเกมใช้ตาราง ICONS (icons.js) ที่สร้างจากข้อมูลมาตรฐานของเกม
 function iconPath(typeId) {
   const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
+  const G = "textures/items/cuff_icon_";
   if (ns === "cuff") return `textures/items/${name}`;
+  // ไอเท็มจากมอดอื่น: ไม่รู้ว่ารูปอยู่ไหน (เดาแล้วอาจขึ้นเป็นช่องสีม่วง-ดำ) → ใช้ไอคอนเครื่องหมาย ? แทน ชื่อยังอ่านได้จากข้อความ
+  if (ns !== "minecraft") return G + "unknown";
+  if (name === "shield") return G + "shield";
   if (ICONS[name]) return ICONS[name];
   // ชื่อไอเท็มที่ไม่อยู่ในตาราง (เช่นสีเตียง/ป้ายผ้า/กล่องชูลเกอร์แบบอื่น) ใช้ไอคอนกลางของมอด
-  const G = "textures/items/cuff_icon_";
-  if (name === "shield") return G + "shield";
   if (/_bed$|^bed$/.test(name)) return G + "bed";
   if (/_banner$|^banner$/.test(name) && !/pattern/.test(name)) return G + "banner";
   if (/_skull$|_head$|skull$/.test(name) && !/helmet|armor/.test(name)) return G + "skull";
   if (/shulker_box$/.test(name)) return G + "shulker";
   if (/_door$|^door$/.test(name)) return "textures/items/door_wood";
   if (name === "map") return "textures/items/map_filled";
-  return `textures/items/${name}`;
+  return G + "unknown"; // ไม่อยู่ในตารางและเดาไม่ได้ → ไอคอน ? (ดีกว่าช่องสีม่วง-ดำ)
 }
 const ARMOR_SLOTS = [
   [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
@@ -1518,7 +1522,7 @@ function openFriskChest(p, t, tries) {
 // เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
 function openFriskAuto(s, t) {
   if (CFG.FRISK_MODE === "chest" && CFG.FRISK_CONFISCATE) {
-    try { s.sendMessage("§7(ถ้าหน้าต่างขึ้นว่างหรือเพี้ยน พิมพ์ /scriptevent cuff:frisk form)"); } catch {}
+    try { s.sendMessage(`§7(มอด ${VERSION} · ถ้าหน้าต่างขึ้นว่างหรือเพี้ยน พิมพ์ /scriptevent cuff:frisk form)`); } catch {}
     startView(s, t);
     return openFriskChest(s, t, 0);
   }
