@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v47";
+const VERSION = "v48";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -207,6 +207,7 @@ function load() {
     const raw = world.getDynamicProperty(PROP);
     if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) { if (typeof v.hp !== "number") v.hp = 100; captives.set(k, v); }
   } catch {}
+  loadIconMap();
   try { const m = world.getDynamicProperty("cuff:friskmode"); if (m === "chest" || m === "box" || m === "form") CFG.FRISK_MODE = m; } catch {}
 }
 system.run(load);
@@ -1117,23 +1118,110 @@ function enchantLines(it) {
 }
 const isEnchanted = (it) => enchantLines(it).length > 0;
 
+// ===================== ตั้งรูปไอเท็มของมอดอื่น (ตัวช่วยเลือกรูป) =====================
+// เกมไม่ให้แอดออนอ่านไฟล์รูปของมอดอื่น/ตรวจว่ามีไฟล์รูปอยู่จริงไหม จึงให้ "คนมองเห็น" เป็นคนเลือกแทน:
+//   /scriptevent cuff:icons            → เปิดตัวช่วยเลือกรูปให้ไอเท็มที่ยังไม่มีรูป (ที่เจอจากการค้นตัว)
+//   /scriptevent cuff:icons <typeId>   → ตั้งรูปให้ไอเท็มนั้นโดยตรง (เช่น othermod:cool_gun)
+//   /scriptevent cuff:icons list       → ดูรายการที่ตั้งไว้ | /scriptevent cuff:icons reset <typeId|all>
+// ตัวช่วยจะแสดงรูปจากชื่อไฟล์ที่เป็นไปได้หลายแบบ ช่องที่รูปถูกจะเห็นเป็นรูปไอเท็ม ช่องที่ผิดจะเป็นสีม่วง-ดำ แตะช่องที่ถูก ระบบจำไว้ตลอด
+let iconMap = {};              // typeId -> path (บันทึกในโลก)
+const seenUnknown = new Set(); // typeId ที่เจอแล้วยังไม่มีรูป
+const skippedIcons = new Set();
+function saveIconMap() { try { world.setDynamicProperty("cuff:iconmap", JSON.stringify(iconMap)); } catch {} }
+function loadIconMap() {
+  try {
+    const raw = world.getDynamicProperty("cuff:iconmap");
+    if (typeof raw === "string") iconMap = JSON.parse(raw) || {};
+  } catch {}
+}
+function iconCandidates(typeId) {
+  const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
+  const list = [
+    `textures/items/${name}`, `textures/item/${name}`, `textures/items/${ns}/${name}`, `textures/${ns}/items/${name}`, `textures/${ns}/item/${name}`,
+    `textures/${ns}/${name}`, `textures/items/${ns}_${name}`, `textures/blocks/${name}`, `textures/block/${name}`, `textures/ui/${name}`, `textures/${name}`,
+    `textures/items/weapons/${name}`, `textures/items/tools/${name}`, `textures/items/${name}_icon`, `textures/items/icon_${name}`,
+  ];
+  return [...new Set(list)];
+}
+function nextUnknown() {
+  for (const id of seenUnknown) if (!iconMap[id] && !skippedIcons.has(id)) return id;
+  return undefined;
+}
+function showIconPicker(p, typeId, tries) {
+  if (!typeId) return actionbar(p, "§aไม่มีไอเท็มที่รอตั้งรูปแล้ว");
+  const cands = iconCandidates(typeId);
+  const form = new ActionFormData().title("ตั้งรูปไอเท็ม");
+  form.body(`§fไอเท็ม: §e${typeId}\n§7แตะปุ่มที่ "รูปไอเท็มขึ้นถูก" (ปุ่มที่เป็นสีม่วง-ดำ = ผิด)\n§7ไม่มีปุ่มไหนถูก → เลือก "พิมพ์ path เอง" หรือ "ข้าม"`);
+  for (const c of cands) form.button(c, c);
+  form.button("§eพิมพ์ path เอง");
+  form.button("§7ข้ามไอเท็มนี้ (ใช้ไอคอน ?)");
+  form.show(p).then((res) => {
+    if (res.canceled) {
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 40) system.runTimeout(() => showIconPicker(p, typeId, tries + 1), 10);
+      return;
+    }
+    const i = res.selection;
+    const proceed = () => system.run(() => showIconPicker(p, nextUnknown(), 0));
+    if (i < cands.length) {
+      iconMap[typeId] = cands[i]; saveIconMap(); seenUnknown.delete(typeId);
+      try { p.sendMessage(`§a[มอดจับตัว] ตั้งรูป ${typeId} = ${cands[i]} แล้ว`); } catch {}
+      return proceed();
+    }
+    if (i === cands.length) { // พิมพ์เอง
+      const mf = new ModalFormData().title("พิมพ์ path ของรูป");
+      mf.textField(`ไอเท็ม ${typeId}\nเช่น textures/items/cool_gun (ไม่ต้องใส่ .png)`, "textures/items/...", cands[0]);
+      mf.show(p).then((r2) => {
+        if (!r2.canceled && r2.formValues && String(r2.formValues[0]).trim()) {
+          const v = String(r2.formValues[0]).trim().replace(/\.png$/i, "");
+          iconMap[typeId] = v; saveIconMap(); seenUnknown.delete(typeId);
+          try { p.sendMessage(`§a[มอดจับตัว] ตั้งรูป ${typeId} = ${v} แล้ว`); } catch {}
+        }
+        proceed();
+      }).catch(() => {});
+      return;
+    }
+    skippedIcons.add(typeId);
+    proceed();
+  }).catch(() => {});
+}
+function handleIconsCommand(p, msg) {
+  const parts = msg.trim().split(/\s+/).filter(Boolean);
+  const say2 = (t) => { try { p.sendMessage(`§e[มอดจับตัว] ${t}`); } catch {} };
+  if (parts[0] === "list") {
+    const ids = Object.keys(iconMap);
+    return say2(ids.length ? `ตั้งรูปไว้ ${ids.length} รายการ:\n` + ids.map((k) => `§7${k} §f→ ${iconMap[k]}`).join("\n") : "ยังไม่ได้ตั้งรูปอะไรเลย");
+  }
+  if (parts[0] === "reset") {
+    if (parts[1] === "all") { iconMap = {}; saveIconMap(); skippedIcons.clear(); return say2("ลบรูปที่ตั้งไว้ทั้งหมดแล้ว"); }
+    if (parts[1] && iconMap[parts[1]]) { delete iconMap[parts[1]]; saveIconMap(); return say2(`ลบรูปของ ${parts[1]} แล้ว`); }
+    return say2("ใช้: cuff:icons reset <typeId|all>");
+  }
+  if (parts[0]) { skippedIcons.delete(parts[0]); return showIconPicker(p, parts[0], 0); }
+  skippedIcons.clear();
+  const n = nextUnknown();
+  if (!n) return say2("ไม่มีไอเท็มที่รอตั้งรูป (ค้นตัวเพื่อให้ระบบเจอไอเท็มที่ไม่มีรูปก่อน หรือระบุ typeId เช่น cuff:icons othermod:cool_gun)");
+  say2(`เจอไอเท็มที่ยังไม่มีรูป ${[...seenUnknown].filter((x) => !iconMap[x]).length} ชนิด — ปิดแชทเพื่อเลือกรูปครับ`);
+  showIconPicker(p, n, 0);
+}
+
 // ไอคอนไอเท็มในหน้าต่างค้นตัว: ไอเท็มของมอดนี้ใช้ไฟล์ของเราเอง, ไอเท็มของเกมใช้ตาราง ICONS (icons.js) ที่สร้างจากข้อมูลมาตรฐานของเกม
 function iconPath(typeId) {
+  if (iconMap[typeId]) return iconMap[typeId]; // รูปที่ผู้เล่นตั้งเอง (ตัวช่วยเลือกรูป) มาก่อนทุกอย่าง
   const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
   const G = "textures/items/cuff_icon_";
+  const unknown = () => { seenUnknown.add(typeId); return G + "unknown"; };
   if (ns === "cuff") return `textures/items/${name}`;
-  // ไอเท็มจากมอดอื่น: ไม่รู้ว่ารูปอยู่ไหน (เดาแล้วอาจขึ้นเป็นช่องสีม่วง-ดำ) → ใช้ไอคอนเครื่องหมาย ? แทน ชื่อยังอ่านได้จากข้อความ
-  if (ns !== "minecraft") return G + "unknown";
+  // ไอเท็มจากมอดอื่น: ไม่รู้ว่ารูปอยู่ไหน → ไอคอน ? (ตั้งรูปได้ด้วย /scriptevent cuff:icons)
+  if (ns !== "minecraft") return unknown();
   if (name === "shield") return G + "shield";
   if (ICONS[name]) return ICONS[name];
-  // ชื่อไอเท็มที่ไม่อยู่ในตาราง (เช่นสีเตียง/ป้ายผ้า/กล่องชูลเกอร์แบบอื่น) ใช้ไอคอนกลางของมอด
   if (/_bed$|^bed$/.test(name)) return G + "bed";
   if (/_banner$|^banner$/.test(name) && !/pattern/.test(name)) return G + "banner";
   if (/_skull$|_head$|skull$/.test(name) && !/helmet|armor/.test(name)) return G + "skull";
   if (/shulker_box$/.test(name)) return G + "shulker";
   if (/_door$|^door$/.test(name)) return "textures/items/door_wood";
   if (name === "map") return "textures/items/map_filled";
-  return G + "unknown"; // ไม่อยู่ในตารางและเดาไม่ได้ → ไอคอน ? (ดีกว่าช่องสีม่วง-ดำ)
+  return unknown();
 }
 const ARMOR_SLOTS = [
   [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
@@ -1524,7 +1612,12 @@ function openFriskAuto(s, t) {
   if (CFG.FRISK_MODE === "chest" && CFG.FRISK_CONFISCATE) {
     try { s.sendMessage(`§7(มอด ${VERSION} · ถ้าหน้าต่างขึ้นว่างหรือเพี้ยน พิมพ์ /scriptevent cuff:frisk form)`); } catch {}
     startView(s, t);
-    return openFriskChest(s, t, 0);
+    openFriskChest(s, t, 0);
+    system.runTimeout(() => {
+      const n = [...seenUnknown].filter((x) => !iconMap[x]).length;
+      if (n > 0) { try { s.sendMessage(`§e[มอดจับตัว] เจอไอเท็มที่ยังไม่มีรูป ${n} ชนิด (แสดงเป็น ?) — พิมพ์ /scriptevent cuff:icons เพื่อเลือกรูปให้`); } catch {} }
+    }, 10);
+    return;
   }
   return openFriskBox(s, t);
 }
@@ -1731,6 +1824,9 @@ safeSub(system.afterEvents, "scriptEventReceive", (ev) => {
   if (ev.id === "cuff:release") {
     const q = ev.message.trim();
     for (const [id, c] of [...captives]) if (q === "all" || c.name === q) release(id, undefined);
+  } else if (ev.id === "cuff:icons") {
+    const p = ev.sourceEntity;
+    if (p && p.typeId === "minecraft:player") handleIconsCommand(p, ev.message);
   } else if (ev.id === "cuff:frisk") {
     const m = ev.message.trim();
     const p = ev.sourceEntity;
