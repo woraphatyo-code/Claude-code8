@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v51";
+const VERSION = "v52";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -21,7 +21,7 @@ const CFG = {
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
-  FRISK_MODE: "box",     // "box" = กล่องจริงของเกม (คลิกขวาที่กล่องเพื่อเปิด) | "chest" = หน้าต่างกล่องไอคอน (เปิดอัตโนมัติ) | "form" = หน้าต่างรายการ
+  FRISK_MODE: "auto",    // "auto" = ใช้ VirtualContainer (หีบจริงเปิดอัตโนมัติ) ถ้าเกมมี ไม่งั้นใช้ box | "vc" | "box" (กล่องจริง คลิกขวาเปิด) | "chest" (หน้าต่างไอคอน) | "form" (รายการ)
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
   FRISK_CONFIRM: true,   // ถามยืนยันก่อนยึด (หน้าต่าง "คุณต้องการยึด ... หรือไม่" พร้อมรูปไอเท็ม)
   FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
@@ -1349,22 +1349,78 @@ function refSet(t, r, it) {
   } catch {}
 }
 const sigOf = (it) => (it ? `${it.typeId}|${it.amount}` : "");
+// คอนเทนเนอร์ของเซสชัน: กล่องเอนทิตี (b.entity) หรือ VirtualContainer (b.vc)
+function boxContainer(b) {
+  if (b.vc) return typeof b.vc.getItem === "function" ? b.vc : (b.vc.container ?? b.vc);
+  return b.entity.getComponent("minecraft:inventory").container;
+}
+function boxAlive(b, now) {
+  try {
+    if (b.vc) {
+      if (b.closed) return false;
+      if (now - b.born > 40) { const v = b.vc.getViewers ? b.vc.getViewers() : undefined; if (v && v.length === 0) return false; } // ปิดหน้าต่างแล้ว
+      return true;
+    }
+    return typeof b.entity.isValid === "function" ? b.entity.isValid() : b.entity.isValid;
+  } catch { return false; }
+}
+function closeBox(b) {
+  try {
+    if (b.vc) { try { b.vc.close(); } catch { for (const v of (b.vc.getViewers ? b.vc.getViewers() : [])) { try { b.vc.close(v); } catch {} } } }
+    else b.entity.remove();
+  } catch {}
+}
 function endBox(searcherId) {
   const b = boxes.get(searcherId);
   if (!b) return;
   boxes.delete(searcherId);
   const s = getPlayer(searcherId);
-  try { // ของที่ถูกใส่ค้างในกล่อง คืนให้ผู้ค้น
-    const c = b.entity.getComponent("minecraft:inventory").container;
+  try { // ของที่ถูกใส่ค้างในช่องที่ไม่ได้ใช้ คืนให้ผู้ค้น
+    const c = boxContainer(b);
     for (let i = 0; i < c.size; i++) {
       const it = c.getItem(i);
       if (it && s && !b.map[i]) giveKey(s, it);
     }
   } catch {}
-  try { b.entity.remove(); } catch {}
+  closeBox(b);
+}
+// ===== VirtualContainer (เกมรุ่นทดลอง @minecraft/server 2.13.0-beta ขึ้นไป): หีบในหน่วยความจำ เปิดให้ผู้ค้นอัตโนมัติ =====
+const vcAvailable = () => { try { return !!world.virtualContainerManager; } catch { return false; } };
+function createVC(title) {
+  const mgr = world.virtualContainerManager;
+  const tries = [{ size: 54, title }, { slots: 54, title }, { slotCount: 54, title }, { containerSize: 54, title }, { size: 54 }];
+  let last;
+  for (const o of tries) { try { return mgr.create(o); } catch (e) { last = e; } }
+  throw last;
+}
+function openFriskVC(s, t) {
+  if (!CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0);
+  endBox(s.id);
+  let vc;
+  try {
+    vc = createVC(`ค้นตัว ${t.name}`);
+    const map = boxMap();
+    const c = typeof vc.getItem === "function" ? vc : (vc.container ?? vc);
+    const snap = [];
+    for (let i = 0; i < 54; i++) {
+      const it = map[i] ? refGet(t, map[i]) : undefined;
+      snap.push(sigOf(it));
+      if (it) c.setItem(i, it);
+    }
+    const sess = { vc, targetId: t.id, snap, map, born: system.currentTick, closed: false };
+    boxes.set(s.id, sess);
+    const tryOpen = (n) => {
+      try { vc.open(s); run(s, "playsound random.chestopen @a ~ ~ ~ 0.8 1.1"); }
+      catch { if (n < 20 && boxes.get(s.id) === sess) system.runTimeout(() => tryOpen(n + 1), 10); else { endBox(s.id); openFrisk(s, t, 0); } } // เปิดไม่ได้ (เช่นกำลังเปิดหน้าจออื่น)
+    };
+    tryOpen(0);
+  } catch {
+    if (vc) { try { vc.close(); } catch {} }
+    openFriskBox(s, t); // เกมไม่มี VirtualContainer → กล่องเอนทิตี
+  }
 }
 function openFriskBox(s, t) {
-  if (CFG.FRISK_MODE !== "box" || !CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
+  if (!["box", "auto", "vc"].includes(CFG.FRISK_MODE) || !CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
   endBox(s.id);
   try {
     const d = s.getViewDirection(), h = s.getHeadLocation();
@@ -1391,11 +1447,15 @@ function tickBoxes() {
   const now = system.currentTick;
   for (const [sid, b] of [...boxes]) {
     const s = getPlayer(sid), t = getPlayer(b.targetId);
-    let alive = false;
-    try { alive = typeof b.entity.isValid === "function" ? b.entity.isValid() : b.entity.isValid; } catch {}
+    const alive = boxAlive(b, now);
+    if (b.vc && t && s && alive && now - b.born > 10 && t.isSneaking) { // ผู้ถูกค้นย่อตัว = ปิดหน้าต่างผู้ค้นให้เลย
+      try { s.sendMessage(`§cการค้นตัว ${t.name} ถูกยกเลิก: ผู้ถูกค้นยกเลิก (ย่อตัว)`); } catch {}
+      actionbar(t, "§aคุณยกเลิกการค้นตัวแล้ว");
+      endBox(sid); continue;
+    }
     if (!s || !t || !alive || s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 4 || now - b.born > CFG.BOX_SECONDS * 20) { endBox(sid); continue; }
     let c;
-    try { c = b.entity.getComponent("minecraft:inventory").container; } catch { endBox(sid); continue; }
+    try { c = boxContainer(b); } catch { endBox(sid); continue; }
     for (let i = 0; i < 54; i++) {
       const ref = b.map[i];
       const boxIt = c.getItem(i), boxSig = sigOf(boxIt);
@@ -1522,6 +1582,8 @@ function openFriskChest(p, t, tries) {
 }
 // เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
 function openFriskAuto(s, t) {
+  if ((CFG.FRISK_MODE === "vc" || CFG.FRISK_MODE === "auto") && vcAvailable() && CFG.FRISK_CONFISCATE) return openFriskVC(s, t);
+  if (CFG.FRISK_MODE === "vc" || CFG.FRISK_MODE === "auto") return openFriskBox(s, t);
   if (CFG.FRISK_MODE === "chest" && CFG.FRISK_CONFISCATE) {
     startView(s, t);
     openFriskChest(s, t, 0);
@@ -1529,6 +1591,12 @@ function openFriskAuto(s, t) {
   }
   return openFriskBox(s, t);
 }
+
+safeSub(world.afterEvents, "virtualContainerClose", (e) => {
+  for (const b of boxes.values()) {
+    try { if (b.vc && (e.container === b.vc || e.virtualContainer === b.vc || e.source === b.vc)) b.closed = true; } catch {}
+  }
+});
 
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
