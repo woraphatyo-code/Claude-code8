@@ -182,7 +182,7 @@
         "body": {
           "position": [
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-2 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ],
           "rotation": [
@@ -215,11 +215,11 @@
         "rightleg": {
           "position": [
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-2 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ],
           "rotation": [
-            "return (80 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (45 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (3 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
@@ -227,11 +227,11 @@
         "leftleg": {
           "position": [
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-2 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ],
           "rotation": [
-            "return (80 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (45 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (-3 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
