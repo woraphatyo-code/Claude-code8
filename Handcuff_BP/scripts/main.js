@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v66";
+const VERSION = "v67";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1882,12 +1882,13 @@ function tickPursuits() {
     if ((outLeft !== undefined && outLeft <= 0) || age >= CFG.PURSUIT_MAX_SECONDS * 20) { endPursuit(sid, "lost"); continue; }
     // เหยื่อกำลังเอาของคืน (คลิกขวาที่ตัวโจรแล้วรอ)
     if (pu.rec !== undefined) {
-      const rl = CFG.RECOVER_SECONDS * 20 - (now - pu.rec);
+      const total = CFG.RECOVER_SECONDS * 20, el = now - pu.rec;
       if (stuns.has(t.id) || dd > CFG.RECOVER_RANGE) { pu.rec = undefined; actionbar(t, "§cเอาของคืนไม่สำเร็จ: ต้องอยู่ใกล้โจร (คลิกขวาที่ตัวโจรใหม่)"); }
-      else if (rl <= 0) { endPursuit(sid, "recovered"); continue; }
-      else if (now % 2 === 0) {
-        actionbar(t, `§aกำลังเอาของคืน ${bar(CFG.RECOVER_SECONDS * 20 - rl, CFG.RECOVER_SECONDS * 20, "§a")}${dTxt}`);
-        actionbar(s, `§cกำลังถูกยึดของคืน ${bar(CFG.RECOVER_SECONDS * 20 - rl, CFG.RECOVER_SECONDS * 20, "§c")}${dTxt}`);
+      else if (el >= total + 6) { endPursuit(sid, "recovered"); continue; } // หลอดเต็มค้างไว้ครู่หนึ่งก่อนจบ ให้เห็นว่าเต็มจริง
+      else {
+        const e = Math.min(el, total);
+        actionbar(t, `§aกำลังเอาของคืน ${bar(e, total, "§a")} §f${Math.round((e / total) * 100)}%${dTxt}`);
+        actionbar(s, `§cกำลังถูกยึดของคืน ${bar(e, total, "§c")} §f${Math.round((e / total) * 100)}%${dTxt}`);
       }
     }
     // หลอด/ข้อความสถานะ
@@ -1914,7 +1915,7 @@ function pursuitHit(victim, thief) {
   const pu = pursuits.get(thief.id);
   if (!pu || pu.victimId !== victim.id || stuns.has(victim.id)) return false;
   // โจรคุกเข่าอยู่แล้ว: ตีด้วยมือเปล่า/ของอะไรก็ได้ = เริ่มเอาของคืน (สำรองสำหรับตอนคลิกขวามือเปล่าไม่มีอีเวนต์)
-  if (stuns.has(thief.id)) return pursuitInteract(victim, thief);
+  if (stuns.has(thief.id)) { const st = stuns.get(thief.id); return system.currentTick - (st.until - Math.round(CFG.PURSUIT_FREEZE_THIEF * 20)) >= 20 ? pursuitInteract(victim, thief) : true; }
   const now = system.currentTick;
   if (pu.hitCd !== undefined && now < pu.hitCd) { actionbar(victim, `§cตีสวนให้โจรขยับไม่ได้อีกครั้งได้ใน §f${Math.ceil((pu.hitCd - now) / 20)} §cวิ`); return false; }
   pu.hitCd = now + CFG.PURSUIT_HIT_COOLDOWN * 20;
