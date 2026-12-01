@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v62";
+const VERSION = "v63";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -27,7 +27,7 @@ const CFG = {
   STEAL_WAIT: 5,         // ถุงมือขโมย: ต้องย่อรอก่อนเริ่มขโมย (วินาที)
   STEAL_RANGE: 2,        // ถุงมือขโมย: เหยื่อเดินห่างเกินนี้ = ปิดหน้าต่าง + เสียงเตือนทันที
   PURSUIT_RADIUS: 15,    // หลังขโมยเสร็จ: วงรัศมีรอบเหยื่อ (บล็อก) โจรออกนอกวง = เริ่มนับถอยหลัง
-  PURSUIT_HEIGHT: 10,    // ความสูงของวง (บล็อกเหนือ/ใต้ตัวเหยื่อ) กันโจรปีนบันได/หอสูงแล้วยังอยู่ในวง
+  PURSUIT_HEIGHT: 4,     // ความสูงของวง (บล็อกเหนือ/ใต้ตัวเหยื่อ) กันโจรปีนบันได/หอสูงแล้วยังอยู่ในวง
   PURSUIT_OUT_SECONDS: 20, // โจรอยู่นอกวงครบเท่านี้ = เหยื่อเสียของถาวร
   PURSUIT_MAX_SECONDS: 180, // เวลาไล่ล่าสูงสุด (กันค้าง) หมด = เหยื่อเสียของถาวร
   PURSUIT_FREEZE_VICTIM: 0.5, // เหยื่อขยับไม่ได้ทันทีหลังถูกขโมยเสร็จ (วินาที)
