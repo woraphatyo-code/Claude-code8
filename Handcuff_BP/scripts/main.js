@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v64";
+const VERSION = "v65";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -32,7 +32,8 @@ const CFG = {
   PURSUIT_OUT_SECONDS: 20, // โจรอยู่นอกวงครบเท่านี้ = เหยื่อเสียของถาวร
   PURSUIT_MAX_SECONDS: 180, // เวลาไล่ล่าสูงสุด (กันค้าง) หมด = เหยื่อเสียของถาวร
   PURSUIT_FREEZE_VICTIM: 0.5, // เหยื่อขยับไม่ได้ทันทีหลังถูกขโมยเสร็จ (วินาที)
-  PURSUIT_FREEZE_THIEF: 2,    // โจรขยับไม่ได้เมื่อถูกเหยื่อตี (วินาที)
+  PURSUIT_FREEZE_THIEF: 3,    // โจรขยับไม่ได้เมื่อถูกเหยื่อตี (วินาที) — อนิเมชันคุกเข่ายาว 3 วิ (animation.cuff.kneel)
+  PURSUIT_HIT_COOLDOWN: 15,   // เหยื่อตีสวนให้โจรขยับไม่ได้ได้อีกครั้งหลังกี่วินาที
   RECOVER_SECONDS: 2,    // เหยื่อคลิกขวาที่ตัวโจรค้างไว้ครบเท่านี้ = ได้ของคืนครบ
   RECOVER_RANGE: 3,
   STEAL_SECONDS: 10,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
@@ -74,6 +75,7 @@ const ANIM = {
   police: "animation.cuff.police_cuff",     // ท่าตำรวจใส่/ปลดกุญแจมือ
   pick: "animation.cuff.picking",           // มือสั่นขณะงัดกุญแจ
   taser: "animation.cuff.taser_fire",       // ท่ายกปืนช็อตเล็งและยิง
+  kneel: "animation.cuff.kneel",            // ท่าคุกเข่าตอนถูกตรึงหลังขโมย
   stun: "animation.cuff.stunned",           // ท่าชักกระตุกตอนโดนช็อต
   chain: "animation.cuff.chain_hold",       // ท่าถือโซ่ล่ามผู้ถูกจับ
 };
@@ -236,7 +238,12 @@ system.runTimeout(() => {
 system.runTimeout(() => { for (const id of captives.keys()) updateTag(id); }, 60);
 
 // ===================== เริ่ม / ยกเลิก / จบการจับ =====================
+// ระหว่างไล่ล่า (ทั้งเหยื่อและโจร) ห้ามใช้ถุงมือค้นตัว / ถุงมือขโมย / กุญแจมือ
+const inPursuit = (id) => { if (pursuits.has(id)) return true; for (const pu of pursuits.values()) if (pu.victimId === id) return true; return false; };
+const PURSUIT_BAN = "§cใช้ไม่ได้ระหว่างถูกขโมย/หนี (ถุงมือค้นตัว ถุงมือขโมย กุญแจมือ)";
+const banMsg = (p) => { actionbar(p, PURSUIT_BAN); try { p.sendMessage(PURSUIT_BAN); } catch {} };
 function startArrest(captor, target) {
+  if (inPursuit(captor.id)) return banMsg(captor);
   if (captor.id === target.id || arrests.has(captor.id)) return;
   if (captives.has(captor.id)) return actionbar(captor, "§cคุณถูกจับอยู่ ใช้กุญแจมือไม่ได้");
   if (captives.has(target.id)) return actionbar(captor, "§cผู้เล่นคนนี้ถูกจับอยู่แล้ว");
@@ -647,6 +654,7 @@ const isLocked = (id) => captives.has(id) || stuns.has(id);
 
 const cooldownLeft = (p, typeId) => Math.max(0, (taserCd.get(`${p.id}:${typeId}`) ?? 0) - system.currentTick);
 const animTaser = (p) => playAnim(p, ANIM.taser, "query.all_animations_finished", "cuff_taser", 0.1);
+const animKneel = (p) => playAnim(p, ANIM.kneel, "query.all_animations_finished", "cuff_hands", 0.2);
 const animStun = (p) => playAnim(p, ANIM.stun, "query.all_animations_finished", "cuff_hands", 0.1);
 
 function spark(dim, pos, name = "minecraft:electric_spark_particle") {
@@ -744,12 +752,13 @@ function zapHit(shooter, target, def, noWire) {
 }
 
 // ตรึงผู้เล่นเงียบๆ (ไม่มีเสียง/ประกายไฟช็อต) ใช้ในระบบไล่ล่าหลังขโมย
-function freezeQuiet(target, seconds, text) {
+function freezeQuiet(target, seconds, text, kneel) {
   if (stuns.has(target.id)) return;
   const now = system.currentTick, ticks = Math.max(1, Math.round(seconds * 20));
   stuns.set(target.id, { until: now + ticks, def: { quiet: true, text, stun: seconds }, nextAnim: now });
   cancelArrest(target.id, "ถูกขัดขวาง");
   if (workerOf.has(target.id)) cancelWork(workerOf.get(target.id), "ถูกขัดขวาง");
+  if (kneel) animKneel(target);
   const d = ticks + 5;
   try {
     target.addEffect("slowness", d, { amplifier: 255, showParticles: false });
@@ -1226,6 +1235,7 @@ const friskCd = new Map(); // searcherId -> tick ที่ค้นตัวไ�
 const friskCdLeft = (p) => Math.max(0, (friskCd.get(p.id) ?? 0) - system.currentTick);
 const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId === id) return true; return false; };
 function startFrisk(p, target) {
+  if (inPursuit(p.id)) return banMsg(p);
   if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
   if (arrests.has(p.id) || workerOf.has(p.id) || isSearching(p.id)) return actionbar(p, "§cคุณกำลังทำอย่างอื่นอยู่");
   if (target.id === p.id) return;
@@ -1610,6 +1620,7 @@ const isStealGlove = (item) => !!item && item.typeId === STEAL_ID;
 const stealCdLeft = (p) => Math.max(0, (stealCd.get(p.id) ?? 0) - system.currentTick);
 
 function startSteal(p, t) {
+  if (inPursuit(p.id)) return banMsg(p);
   if (isLocked(p.id)) return actionbar(p, "§cคุณขโมยไม่ได้ในตอนนี้");
   if (!t || t.id === p.id) return;
   if (thefts.has(p.id) || boxes.has(p.id) || views.has(p.id) || isSearching(p.id)) return;
@@ -1842,6 +1853,8 @@ function tickPursuits() {
     const age = now - pu.born;
     const same = s.dimension.id === t.dimension.id;
     const dd = same ? dist(s.location, t.location) : 999;
+    const hitLeft = pu.hitCd !== undefined ? Math.ceil((pu.hitCd - now) / 20) : 0;
+    const hitTxt = hitLeft > 0 ? ` §7| ตีสวนได้อีก §f${hitLeft} §7วิ` : "";
     const dTxt = same ? ` §7| ห่างกัน §f${dd.toFixed(1)} §7บล็อก` : "";
     // ยอมแพ้: ย่อ + เงยหน้า + กระโดด (ค้างครึ่งวินาที กันกดพลาด)
     if (age > 40) {
@@ -1881,11 +1894,11 @@ function tickPursuits() {
     if (now % 2 === 0 && pu.rec === undefined && !stuns.has(s.id) && !stuns.has(t.id)) {
       if (outLeft !== undefined) {
         actionbar(s, `§cออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§c")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
-        actionbar(t, `§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
+        actionbar(t, `§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}${hitTxt}`);
       } else {
         const rem = Math.max(0, Math.min(CFG.PURSUIT_RADIUS - horiz, CFG.PURSUIT_HEIGHT - dy)).toFixed(1);
         actionbar(s, `§cระวังโดนจับ${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
-        actionbar(t, `§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
+        actionbar(t, `§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง${hitTxt}`);
       }
     }
     if (CFG.RING_MODE === "entity") { if (now % 2 === 0) { ringUpdate(s, "cuff:ring_red"); ringUpdate(t, "cuff:ring_green"); } }
@@ -1900,10 +1913,13 @@ function tickPursuits() {
 function pursuitHit(victim, thief) {
   const pu = pursuits.get(thief.id);
   if (!pu || pu.victimId !== victim.id || stuns.has(victim.id) || stuns.has(thief.id)) return false;
-  freezeQuiet(thief, CFG.PURSUIT_FREEZE_THIEF, "§cถูกตี! ขยับไม่ได้");
+  const now = system.currentTick;
+  if (pu.hitCd !== undefined && now < pu.hitCd) { actionbar(victim, `§cตีสวนให้โจรขยับไม่ได้อีกครั้งได้ใน §f${Math.ceil((pu.hitCd - now) / 20)} §cวิ`); return false; }
+  pu.hitCd = now + CFG.PURSUIT_HIT_COOLDOWN * 20;
+  freezeQuiet(thief, CFG.PURSUIT_FREEZE_THIEF, "§cถูกตี! คุกเข่าขยับไม่ได้", true);
   run(thief, "playsound random.anvil_land @a ~ ~ ~ 0.5 1.6");
-  actionbar(victim, `§aโจรขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ — คลิกขวาที่ตัวโจรแล้วอยู่ใกล้ ${CFG.RECOVER_SECONDS} วิ เพื่อเอาของคืน`);
-  chat(thief, `§c[คำแนะนำ] ถูกตี! ขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ ถ้า ${victim.name} คลิกขวาที่ตัวคุณครบ ${CFG.RECOVER_SECONDS} วิ ของจะถูกยึดคืน`);
+  actionbar(victim, `§aโจรขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ — คลิกขวาที่ตัวโจรแล้วอยู่ใกล้ ${CFG.RECOVER_SECONDS} วิ เพื่อเอาของคืน (ตีสวนได้อีกใน ${CFG.PURSUIT_HIT_COOLDOWN} วิ)`);
+  chat(thief, `§c[คำแนะนำ] ถูกตี! คุกเข่าขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ ถ้า ${victim.name} คลิกขวาที่ตัวคุณครบ ${CFG.RECOVER_SECONDS} วิ ของจะถูกยึดคืน`);
   return true;
 }
 // เหยื่อคลิกขวาที่ตัวโจร → เริ่มหลอดเอาของคืน
@@ -1915,6 +1931,8 @@ function pursuitInteract(victim, thief) {
     if (dist(victim.location, thief.location) > CFG.RECOVER_RANGE) { actionbar(victim, "§cเข้าไปใกล้โจรอีกหน่อย"); return true; }
     pu.rec = system.currentTick;
     run(victim, "playsound random.pop @s ~ ~ ~ 0.6 0.8");
+    actionbar(victim, `§aเริ่มเอาของคืน... อยู่ใกล้โจรไว้ ${CFG.RECOVER_SECONDS} วิ`);
+    actionbar(thief, "§cเหยื่อกำลังยึดของคืน!");
   }
   return true;
 }
@@ -1973,6 +1991,7 @@ safeSub(world.afterEvents, "itemUse", (e) => {
   if (!p || p.typeId !== "minecraft:player") return;
   interrupt(p);
   const item = e.itemStack;
+  { const tp = aimedPlayer(p); if (tp && pursuitInteract(p, tp)) return; } // เหยื่อคลิกขวา (มีของในมือ) ที่ตัวโจร
   if (handleClick(p, item)) return;
   if (!item || (item.typeId !== CUFF_ID && item.typeId !== KEY_ID)) return;
   dbg(p, "itemUse");
@@ -2196,7 +2215,7 @@ function tickCaptives() {
 
 function tickPrompts() {
   for (const p of world.getAllPlayers()) {
-    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id) || pursuits.has(p.id)) continue;
+    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id) || inPursuit(p.id)) continue;
     const held = mainHand(p);
     if (!held) continue;
     if (isStealGlove(held)) {
