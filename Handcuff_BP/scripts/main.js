@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v55";
+const VERSION = "v56";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -21,7 +21,7 @@ const CFG = {
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
-  FRISK_MODE: "auto",    // "auto" = ใช้ VirtualContainer (หีบจริงเปิดอัตโนมัติ) ถ้าเกมมี ไม่งั้นใช้ box | "vc" | "box" (กล่องจริง คลิกขวาเปิด) | "chest" (หน้าต่างไอคอน) | "form" (รายการ)
+  FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ (สลับในเกม: /scriptevent cuff:frisk chest|box|form)
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
   STEAL_SECONDS: 5,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
   STEAL_COOLDOWN: 30,    // คูลดาวน์หลังใช้ (วินาที)
@@ -82,34 +82,18 @@ const captives = new Map();
 
 // ===================== ตัวช่วย =====================
 // subscribe แบบปลอดภัย: ถ้าเวอร์ชันเกมไม่มีอีเวนต์นี้ สคริปต์จะไม่พังทั้งก้อน
-// ===== ตัวช่วยวินิจฉัย: บอกในแชทถ้าเหตุการณ์ใดใช้ไม่ได้ หรือเกิดข้อผิดพลาดในมอด (ช่วยหาสาเหตุเมื่อ "กดแล้วไม่มีอะไรเกิดขึ้น") =====
-const missingEvents = [];
-const errorLog = [];
-let errorShown = 0;
-function reportError(tag, err) {
-  const msg = `${tag}: ${err && err.message ? err.message : err}`;
-  console.warn(`[cuff] ${msg}`);
-  if (errorLog.includes(msg)) return;
-  errorLog.push(msg);
-  if (errorShown >= 6) return;
-  errorShown++;
-  try { for (const p of world.getAllPlayers()) p.sendMessage(`§c[มอดจับตัว] ข้อผิดพลาด ${msg}`); } catch {}
-}
-// subscribe แบบปลอดภัย: ถ้าเวอร์ชันเกมไม่มีอีเวนต์นี้ สคริปต์จะไม่พังทั้งก้อน
 function safeSub(group, name, fn) {
   try {
     const ev = group && group[name];
     if (!ev || typeof ev.subscribe !== "function") {
-      missingEvents.push(name);
       console.warn(`[cuff] event not available: ${name}`);
       return false;
     }
     ev.subscribe((e) => {
-      try { fn(e); } catch (err) { reportError(`ใน ${name}`, err); }
+      try { fn(e); } catch (err) { console.warn(`[cuff] error in ${name}: ${err}`); }
     });
     return true;
   } catch (err) {
-    missingEvents.push(name);
     console.warn(`[cuff] subscribe failed for ${name}: ${err}`);
     return false;
   }
@@ -227,6 +211,7 @@ function load() {
     const raw = world.getDynamicProperty(PROP);
     if (typeof raw === "string") for (const [k, v] of JSON.parse(raw)) { if (typeof v.hp !== "number") v.hp = 100; captives.set(k, v); }
   } catch {}
+  try { const m = world.getDynamicProperty("cuff:friskmode"); if (m === "chest" || m === "box" || m === "form") CFG.FRISK_MODE = m; } catch {}
 }
 system.run(load);
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
@@ -1147,19 +1132,19 @@ const isEnchanted = (it) => enchantLines(it).length > 0;
 function iconPath(typeId) {
   const [ns, name] = typeId.includes(":") ? typeId.split(":") : ["minecraft", typeId];
   const G = "textures/items/cuff_icon_";
-  const unknown = () => G + "unknown";
   if (ns === "cuff") return `textures/items/${name}`;
-  // ไอเท็มจากมอดอื่น: รูปอยู่ในแพ็กของมอดนั้น แอดออนอ่านไม่ได้ → ไอคอน ? พร้อมชื่อและ [ชื่อมอด] (อ่านจาก typeId)
-  if (ns !== "minecraft") return unknown();
+  // ไอเท็มจากมอดอื่น: ไม่รู้ว่ารูปอยู่ไหน (เดาแล้วอาจขึ้นเป็นช่องสีม่วง-ดำ) → ใช้ไอคอนเครื่องหมาย ? แทน ชื่อยังอ่านได้จากข้อความ
+  if (ns !== "minecraft") return G + "unknown";
   if (name === "shield") return G + "shield";
   if (ICONS[name]) return ICONS[name];
+  // ชื่อไอเท็มที่ไม่อยู่ในตาราง (เช่นสีเตียง/ป้ายผ้า/กล่องชูลเกอร์แบบอื่น) ใช้ไอคอนกลางของมอด
   if (/_bed$|^bed$/.test(name)) return G + "bed";
   if (/_banner$|^banner$/.test(name) && !/pattern/.test(name)) return G + "banner";
   if (/_skull$|_head$|skull$/.test(name) && !/helmet|armor/.test(name)) return G + "skull";
   if (/shulker_box$/.test(name)) return G + "shulker";
   if (/_door$|^door$/.test(name)) return "textures/items/door_wood";
   if (name === "map") return "textures/items/map_filled";
-  return unknown();
+  return G + "unknown"; // ไม่อยู่ในตารางและเดาไม่ได้ → ไอคอน ? (ดีกว่าช่องสีม่วง-ดำ)
 }
 const ARMOR_SLOTS = [
   [EquipmentSlot.Head, "หัว"], [EquipmentSlot.Chest, "ตัว"], [EquipmentSlot.Legs, "ขา"], [EquipmentSlot.Feet, "เท้า"], [EquipmentSlot.Offhand, "มือรอง"],
@@ -1352,9 +1337,7 @@ safeSub(world.afterEvents, "entitySpawn", ({ entity }) => {
 // (ของที่ใส่เข้ากล่องจะถูกคืนให้ผู้ค้น) ถ้ากล่องเปิดไม่ได้ ให้ย่อตัวแล้วคลิกกล่อง เพื่อใช้หน้าต่างรายการแทน
 /** searcherId -> { entity, targetId, snap[], map[], born } */
 const boxes = new Map();
-let boxVariant = "a";
-const boxType = () => "cuff:search_box";
-const isBoxEntity = (e) => !!e && typeof e.typeId === "string" && e.typeId.startsWith("cuff:search_box");
+const BOX_TYPE = "cuff:search_box";
 function boxMap() {
   const m = Array(54).fill(null);
   [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet].forEach((s, i) => { m[i] = { kind: "eq", slot: s }; });
@@ -1376,83 +1359,27 @@ function refSet(t, r, it) {
   } catch {}
 }
 const sigOf = (it) => (it ? `${it.typeId}|${it.amount}` : "");
-// คอนเทนเนอร์ของเซสชัน: กล่องเอนทิตี (b.entity) หรือ VirtualContainer (b.vc)
-function boxContainer(b) {
-  if (b.vc) return typeof b.vc.getItem === "function" ? b.vc : (b.vc.container ?? b.vc);
-  return b.entity.getComponent("minecraft:inventory").container;
-}
-function boxAlive(b, now) {
-  try {
-    if (b.vc) {
-      if (b.closed) return false;
-      if (now - b.born > 40) { const v = b.vc.getViewers ? b.vc.getViewers() : undefined; if (v && v.length === 0) return false; } // ปิดหน้าต่างแล้ว
-      return true;
-    }
-    return typeof b.entity.isValid === "function" ? b.entity.isValid() : b.entity.isValid;
-  } catch { return false; }
-}
-function closeBox(b) {
-  try {
-    if (b.vc) { try { b.vc.close(); } catch { for (const v of (b.vc.getViewers ? b.vc.getViewers() : [])) { try { b.vc.close(v); } catch {} } } }
-    else b.entity.remove();
-  } catch {}
-}
 function endBox(searcherId) {
   const b = boxes.get(searcherId);
   if (!b) return;
   boxes.delete(searcherId);
   const s = getPlayer(searcherId);
-  try { // ของที่ถูกใส่ค้างในช่องที่ไม่ได้ใช้ คืนให้ผู้ค้น
-    const c = boxContainer(b);
+  try { // ของที่ถูกใส่ค้างในกล่อง คืนให้ผู้ค้น
+    const c = b.entity.getComponent("minecraft:inventory").container;
     for (let i = 0; i < c.size; i++) {
       const it = c.getItem(i);
       if (it && s && !b.map[i]) giveKey(s, it);
     }
   } catch {}
-  closeBox(b);
-}
-// ===== VirtualContainer (เกมรุ่นทดลอง @minecraft/server 2.13.0-beta ขึ้นไป): หีบในหน่วยความจำ เปิดให้ผู้ค้นอัตโนมัติ =====
-const vcAvailable = () => { try { return !!world.virtualContainerManager; } catch { return false; } };
-function createVC(title) {
-  const mgr = world.virtualContainerManager;
-  const tries = [{ size: 54, title }, { slots: 54, title }, { slotCount: 54, title }, { containerSize: 54, title }, { size: 54 }];
-  let last;
-  for (const o of tries) { try { return mgr.create(o); } catch (e) { last = e; } }
-  throw last;
-}
-function openFriskVC(s, t, steal = false) {
-  if (!steal && !CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0);
-  endBox(s.id);
-  let vc;
-  try {
-    vc = createVC(steal ? `§c§lขโมย §r§f${t.name}` : `ค้นตัว ${t.name}`);
-    const map = boxMap();
-    const c = typeof vc.getItem === "function" ? vc : (vc.container ?? vc);
-    const snap = [];
-    for (let i = 0; i < 54; i++) {
-      const it = map[i] ? refGet(t, map[i]) : undefined;
-      snap.push(sigOf(it));
-      if (it) c.setItem(i, it);
-    }
-    const sess = { vc, targetId: t.id, snap, map, born: system.currentTick, closed: false, steal };
-    boxes.set(s.id, sess);
-    const tryOpen = (n) => {
-      try { vc.open(s); run(s, "playsound random.chestopen @a ~ ~ ~ 0.8 1.1"); }
-      catch { if (n < 20 && boxes.get(s.id) === sess) system.runTimeout(() => tryOpen(n + 1), 10); else { endBox(s.id); if (!steal) openFrisk(s, t, 0); } } // เปิดไม่ได้ (เช่นกำลังเปิดหน้าจออื่น)
-    };
-    tryOpen(0);
-  } catch {
-    if (vc) { try { vc.close(); } catch {} }
-    openFriskBox(s, t, steal); // เกมไม่มี VirtualContainer → กล่องเอนทิตี
-  }
+  try { b.entity.remove(); } catch {}
 }
 function openFriskBox(s, t, steal = false) {
-  if (!steal && (!["box", "auto", "vc"].includes(CFG.FRISK_MODE) || !CFG.FRISK_CONFISCATE)) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
+  if (!steal && (CFG.FRISK_MODE !== "box" || !CFG.FRISK_CONFISCATE)) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
   endBox(s.id);
   try {
     const d = s.getViewDirection(), h = s.getHeadLocation();
     const pos = { x: h.x + d.x * 1.3, y: Math.max(s.location.y, h.y - 0.9 + d.y * 0.5), z: h.z + d.z * 1.3 };
-    const e = s.dimension.spawnEntity(boxType(), pos);
+    const e = s.dimension.spawnEntity(BOX_TYPE, pos);
     try { e.nameTag = steal ? `§c§lขโมย §r§f${t.name}` : `ค้นตัว ${t.name}`; } catch {}
     const map = boxMap();
     const c = e.getComponent("minecraft:inventory").container;
@@ -1478,15 +1405,11 @@ function tickBoxes() {
   const now = system.currentTick;
   for (const [sid, b] of [...boxes]) {
     const s = getPlayer(sid), t = getPlayer(b.targetId);
-    const alive = boxAlive(b, now);
-    if (b.vc && !b.steal && t && s && alive && now - b.born > 10 && t.isSneaking) { // ผู้ถูกค้นย่อตัว = ปิดหน้าต่างผู้ค้นให้เลย
-      try { s.sendMessage(`§cการค้นตัว ${t.name} ถูกยกเลิก: ผู้ถูกค้นยกเลิก (ย่อตัว)`); } catch {}
-      actionbar(t, "§aคุณยกเลิกการค้นตัวแล้ว");
-      endBox(sid); continue;
-    }
+    let alive = false;
+    try { alive = typeof b.entity.isValid === "function" ? b.entity.isValid() : b.entity.isValid; } catch {}
     if (!s || !t || !alive || s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 4 || now - b.born > CFG.BOX_SECONDS * 20) { endBox(sid); continue; }
     let c;
-    try { c = boxContainer(b); } catch { endBox(sid); continue; }
+    try { c = b.entity.getComponent("minecraft:inventory").container; } catch { endBox(sid); continue; }
     for (let i = 0; i < 54; i++) {
       const ref = b.map[i];
       const boxIt = c.getItem(i), boxSig = sigOf(boxIt);
@@ -1530,7 +1453,7 @@ function tickBoxes() {
 // ฟอร์มพิเศษที่ชื่อขึ้นต้นด้วย CHEST_MARK จะถูกหน้าจอ (ui/server_form.json ใน RP) วาดเป็นตารางไอเท็มคล้ายกล่อง
 //   แถวบน: เกราะ หัว/ตัว/ขา/เท้า + มือรอง | แถวกลาง: กระเป๋า | แถวล่าง: แถบถือของ
 // แตะช่องไอเท็ม = ยึด (ถ้ามีหลายชิ้นเลือกจำนวนได้) ของหายจากกล่อง = หายจากตัวเป้าหมายจริง ปิดหน้าต่าง = จบ
-// เปลี่ยนโหมดค้นตัวที่ CFG.FRISK_MODE ด้านบนของไฟล์นี้ (box / chest / form)
+// ถ้าหน้าต่างขึ้นว่าง/เพี้ยน สลับโหมดด้วย /scriptevent cuff:frisk form  (หรือ box / chest)
 const CHEST_MARK = "§r§c§f§u§f§r";
 function slotTake(t, ref, n) {
   const cur = refGet(t, ref);
@@ -1623,33 +1546,13 @@ function openFriskChest(p, t, tries, steal = false) {
 }
 // เปิดหน้าต่างค้นตัวตามโหมดที่เลือก
 function openFriskAuto(s, t) {
-  if ((CFG.FRISK_MODE === "vc" || CFG.FRISK_MODE === "auto") && vcAvailable() && CFG.FRISK_CONFISCATE) return openFriskVC(s, t);
-  if (CFG.FRISK_MODE === "vc" || CFG.FRISK_MODE === "auto") return openFriskBox(s, t);
   if (CFG.FRISK_MODE === "chest" && CFG.FRISK_CONFISCATE) {
+    try { s.sendMessage(`§7(มอด ${VERSION} · ถ้าหน้าต่างขึ้นว่างหรือเพี้ยน พิมพ์ /scriptevent cuff:frisk form)`); } catch {}
     startView(s, t);
-    openFriskChest(s, t, 0);
-    return;
+    return openFriskChest(s, t, 0);
   }
   return openFriskBox(s, t);
 }
-
-safeSub(world.afterEvents, "virtualContainerClose", (e) => {
-  for (const b of boxes.values()) {
-    try { if (b.vc && (e.container === b.vc || e.virtualContainer === b.vc || e.source === b.vc)) b.closed = true; } catch {}
-  }
-});
-
-// ทางสำรองสำหรับการคลิกขวา (เผื่ออีเวนต์ after ของรุ่นทดลองไม่ทำงาน): ใช้ beforeEvents แล้วเลื่อนไปทำใน tick ถัดไป (กันซ้ำด้วยตัวกันคลิกซ้ำ)
-safeSub(world.beforeEvents, "playerInteractWithEntity", (e) => {
-  const p = e.player, item = e.itemStack, target = e.target;
-  if (!p || !target) return;
-  if (isGlove(item) || isStealGlove(item) || isTool(item) || isChain(item)) system.run(() => handleClick(p, item, target));
-});
-safeSub(world.beforeEvents, "itemUse", (e) => {
-  const p = e.source, item = e.itemStack;
-  if (!p || p.typeId !== "minecraft:player") return;
-  if (isGlove(item) || isStealGlove(item)) system.run(() => handleClick(p, item));
-});
 
 // ===================== ถุงมือขโมย (ขโมยของจากผู้เล่นภายใน 5 วินาที) =====================
 // คลิกขวาที่ผู้เล่นด้วยถุงมือขโมย → เปิดหน้าต่างกล่องของเขาทันที (ไม่มีรอ) มีเวลา 5 วิ หยิบของได้ทันทีไม่มีหน้าต่างถามยืนยัน
@@ -1673,9 +1576,7 @@ function startSteal(p, t) {
   const th = { targetId: t.id, born: system.currentTick, stolen: 0, done: false, ui: "box" };
   thefts.set(p.id, th);
   run(p, "playsound random.pop @s ~ ~ ~ 0.5 0.6"); // เงียบ ไม่ให้เหยื่อได้ยิน
-  const vcOk = (CFG.FRISK_MODE === "vc" || CFG.FRISK_MODE === "auto") && vcAvailable();
-  if (vcOk) { th.ui = "vc"; openFriskVC(p, t, true); }
-  else if (CFG.FRISK_MODE === "chest" || CFG.FRISK_MODE === "form") { th.ui = "chest"; startView(p, t, true); openFriskChest(p, t, 0, true); }
+  if (CFG.FRISK_MODE === "chest" || CFG.FRISK_MODE === "form") { th.ui = "chest"; startView(p, t, true); openFriskChest(p, t, 0, true); }
   else { th.ui = "box"; openFriskBox(p, t, true); }
   // เปิดหน้าต่างไม่สำเร็จเลย (ไม่มีเซสชันเกิดขึ้น) = ยกเลิก ไม่เสียคูลดาวน์
   if (th.ui !== "chest" && !boxes.has(p.id)) thefts.delete(p.id);
@@ -1778,13 +1679,13 @@ function interrupt(p) {
 // ===================== อีเวนต์ (3 ทางเริ่มจับ: คลิกขวาใส่ตัว / คลิกขวาในอากาศ / ตี) =====================
 safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   dbg(e.player, "interactWithEntity");
-  if (isBoxEntity(e.target)) {
+  if (e.target && e.target.typeId === BOX_TYPE) {
     const b = boxes.get(e.player.id);
     if (b && e.player.isSneaking) { // กล่องเปิดไม่ได้ → ใช้หน้าต่างรายการแทน
       const tt = getPlayer(b.targetId);
       endBox(e.player.id);
       if (tt) openFrisk(e.player, tt, 0);
-    } else if (b) { b.opened = true; actionbar(e.player, "§7ถ้ากล่องไม่เปิด: ย่อตัว + คลิกกล่อง เพื่อใช้หน้าต่างรายการแทน"); }
+    } else if (b) { b.opened = true; actionbar(e.player, "§7ถ้ากล่องไม่เปิด: ย่อตัว + คลิกกล่อง เพื่อใช้หน้าต่างรายการ"); }
     return;
   }
   if (handleClick(e.player, e.itemStack, e.target)) return;
@@ -1934,12 +1835,32 @@ safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   if (!initialSpawn) return;
   system.runTimeout(() => {
     try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔ §7| §6by ${WATERMARK}`); } catch {}
-    try { player.sendMessage(`§7API: VirtualContainer ${vcAvailable() ? "§aพร้อมใช้" : "§eไม่มี (ใช้กล่องจริง)"}§7 · โหมดค้นตัว ${CFG.FRISK_MODE}`); } catch {}
-    if (missingEvents.length) { try { player.sendMessage(`§c[มอดจับตัว] เหตุการณ์ที่เกมนี้ไม่มี: ${[...new Set(missingEvents)].join(", ")}`); } catch {} }
     if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
     else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} }
     stripWornCuffs(player);
   }, 40);
+});
+
+// คำสั่งแอดมิน
+//   /scriptevent cuff:release <ชื่อ|all>   ปล่อยฉุกเฉิน
+//   /scriptevent cuff:debug                เปิด/ปิดข้อความดีบัก
+safeSub(system.afterEvents, "scriptEventReceive", (ev) => {
+  if (ev.id === "cuff:release") {
+    const q = ev.message.trim();
+    for (const [id, c] of [...captives]) if (q === "all" || c.name === q) release(id, undefined);
+  } else if (ev.id === "cuff:frisk") {
+    const m = ev.message.trim();
+    const p = ev.sourceEntity;
+    if (m === "chest" || m === "box" || m === "form") {
+      CFG.FRISK_MODE = m;
+      try { world.setDynamicProperty("cuff:friskmode", m); } catch {}
+      if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] โหมดค้นตัว: ${m === "chest" ? "หน้าต่างกล่อง (เปิดอัตโนมัติ)" : m === "box" ? "กล่องจริงของเกม (คลิกขวาที่กล่อง)" : "หน้าต่างรายการ"}`);
+    } else if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] โหมดค้นตัวตอนนี้: ${CFG.FRISK_MODE} (ใช้ /scriptevent cuff:frisk chest|box|form)`);
+  } else if (ev.id === "cuff:debug") {
+    DEBUG = !DEBUG;
+    const p = ev.sourceEntity;
+    if (p && p.typeId === "minecraft:player") p.sendMessage(`§e[มอดจับตัว] debug: ${DEBUG ? "เปิด" : "ปิด"}`);
+  }
 });
 
 // ===================== ลูปหลัก =====================
@@ -2078,16 +1999,22 @@ function tickPrompts() {
   }
 }
 
-// แต่ละส่วนของลูปแยก try/catch ของตัวเอง: ถ้าส่วนใดพัง (เช่น API ต่างรุ่น) ส่วนอื่นยังทำงานต่อ เช่นตัวนับเวลาค้นตัว
-const TICKERS = [
-  ["จับกุม", tickArrests], ["ผู้ถูกจับ", tickCaptives], ["พัง/ซ่อมกุญแจ", tickWorks], ["ปืนช็อต", tickShots], ["ระเบิดไฟฟ้า", tickCans],
-  ["โซ่", tickChains], ["กินกระป๋องหลอก", tickEats], ["ค้นตัว", tickFrisks], ["ขโมย", tickThefts], ["กล่องค้นตัว", tickBoxes], ["หน้าต่างค้นตัว", tickViews], ["ช็อต", tickStuns],
-];
 system.runInterval(() => {
-  for (const [name, fn] of TICKERS) {
-    try { fn(); } catch (err) { reportError(`ในลูป(${name})`, err); }
-  }
-  if (system.currentTick % 4 === 0) {
-    try { tickPrompts(); } catch (err) { reportError("ในลูป(ข้อความเล็ง)", err); }
+  try {
+    tickArrests();
+    tickCaptives();
+    tickWorks();
+    tickShots();
+    tickCans();
+    tickChains();
+    tickEats();
+    tickFrisks();
+    tickThefts();
+    tickBoxes();
+    tickViews();
+    tickStuns();
+    if (system.currentTick % 4 === 0) tickPrompts();
+  } catch (err) {
+    console.warn(`[cuff] tick error: ${err}`);
   }
 });

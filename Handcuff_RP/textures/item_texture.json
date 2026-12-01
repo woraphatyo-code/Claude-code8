@@ -77,33 +77,6 @@
     "cuff_gloves": {
       "textures": "textures/items/search_gloves"
     },
-    "cuff_icon_chest": {
-      "textures": "textures/items/cuff_icon_chest"
-    },
-    "cuff_icon_shulker": {
-      "textures": "textures/items/cuff_icon_shulker"
-    },
-    "cuff_icon_shield": {
-      "textures": "textures/items/cuff_icon_shield"
-    },
-    "cuff_icon_bed": {
-      "textures": "textures/items/cuff_icon_bed"
-    },
-    "cuff_icon_banner": {
-      "textures": "textures/items/cuff_icon_banner"
-    },
-    "cuff_icon_trapped_chest": {
-      "textures": "textures/items/cuff_icon_trapped_chest"
-    },
-    "cuff_icon_skull": {
-      "textures": "textures/items/cuff_icon_skull"
-    },
-    "cuff_icon_ender_chest": {
-      "textures": "textures/items/cuff_icon_ender_chest"
-    },
-    "cuff_icon_unknown": {
-      "textures": "textures/items/cuff_icon_unknown"
-    },
     "cuff_steal_gloves": {
       "textures": "textures/items/steal_gloves"
     }
