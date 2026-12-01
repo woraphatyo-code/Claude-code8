@@ -1,9 +1,9 @@
-import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
+import { world, system, ItemStack, EquipmentSlot, MolangVariableMap } from "@minecraft/server";
 import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v63";
+const VERSION = "v64";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -27,6 +27,7 @@ const CFG = {
   STEAL_WAIT: 5,         // ถุงมือขโมย: ต้องย่อรอก่อนเริ่มขโมย (วินาที)
   STEAL_RANGE: 2,        // ถุงมือขโมย: เหยื่อเดินห่างเกินนี้ = ปิดหน้าต่าง + เสียงเตือนทันที
   PURSUIT_RADIUS: 15,    // หลังขโมยเสร็จ: วงรัศมีรอบเหยื่อ (บล็อก) โจรออกนอกวง = เริ่มนับถอยหลัง
+  RING_MODE: "player",   // "player" = เส้นวงให้เห็นเฉพาะโจรกับเหยื่อ (อนุภาคเส้นยาว) | "entity" = เส้นเอนทิตีจริง ทุกคนเห็น
   PURSUIT_HEIGHT: 4,     // ความสูงของวง (บล็อกเหนือ/ใต้ตัวเหยื่อ) กันโจรปีนบันได/หอสูงแล้วยังอยู่ในวง
   PURSUIT_OUT_SECONDS: 20, // โจรอยู่นอกวงครบเท่านี้ = เหยื่อเสียของถาวร
   PURSUIT_MAX_SECONDS: 180, // เวลาไล่ล่าสูงสุด (กันค้าง) หมด = เหยื่อเสียของถาวร
@@ -1755,8 +1756,7 @@ function startPursuit(s, t, th) {
   // คำแนะนำ (บอกหลังขโมยเสร็จเท่านั้น ไม่บอกตอนกำลังขโมย)
   chat(t, `§e[คำแนะนำ] คุณถูกขโมยไป ${th.stolen} ชิ้น:\n§7• ตี ${s.name} = เขาขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ\n§7• คลิกขวาที่ตัวโจรแล้วอยู่ใกล้ ${CFG.RECOVER_SECONDS} วิ = ได้ของคืนครบ\n§7• ถ้าโจรอยู่นอกวงสีเขียว (${CFG.PURSUIT_RADIUS} บล็อก สูง ${CFG.PURSUIT_HEIGHT}) ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของหายถาวร\n§7• ${GESTURE_TXT} = ยอมแพ้ (ยอมเสียของ)`);
   chat(s, `§c[คำแนะนำ] ระวังโดนจับ:\n§7• ถ้า ${t.name} ตีคุณ = คุณขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ และถ้าเขาคลิกขวาที่ตัวคุณครบ ${CFG.RECOVER_SECONDS} วิ = ของถูกยึดคืน\n§7• หนีออกนอกวง (${CFG.PURSUIT_RADIUS} บล็อก สูง ${CFG.PURSUIT_HEIGHT} บล็อก) ให้ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของเป็นของคุณถาวร (กลับเข้าวง = นับใหม่)\n§7• ${GESTURE_TXT} = ยอมแพ้ (คืนของ)`);
-  ringUpdate(s, "cuff:ring_red", true);
-  ringUpdate(t, "cuff:ring_green", true);
+  if (CFG.RING_MODE === "entity") { ringUpdate(s, "cuff:ring_red", true); ringUpdate(t, "cuff:ring_green", true); }
 }
 function endPursuit(id, kind) {
   const pu = pursuits.get(id);
@@ -1815,13 +1815,22 @@ function dropPursuit(sid) {
   endRing(sid);
   if (pu) endRing(pu.victimId);
 }
-// เอฟเฟกต์อนุภาคสีแดงตามขอบวงของเหยื่อ ให้เฉพาะโจรเห็น (เส้นจริงเอนทิตีทุกคนเห็นเหมือนกันเปลี่ยนสีตามคนไม่ได้)
-function drawRing(viewer, center) {
-  const R = CFG.PURSUIT_RADIUS, N = 72, y = viewer.location.y + 0.2;
+// เส้นวงแบบเห็นเฉพาะรายคน: อนุภาคแถบยาวต่อกันเป็นวง (particles/ring_line_*.json) ส่งให้ผู้เล่นคนนั้นคนเดียว
+function drawLines(viewer, center, kind) {
+  const R = CFG.PURSUIT_RADIUS, N = 48, y = center.y + 0.1;
+  const name = kind === "red" ? "cuff:ring_line_red" : "cuff:ring_line_green";
+  const vl = viewer.location;
   for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, x = center.x + Math.cos(a) * R, z = center.z + Math.sin(a) * R;
-    if (Math.abs(x - viewer.location.x) > 24 || Math.abs(z - viewer.location.z) > 24) continue;
-    try { (viewer.spawnParticle ? viewer : viewer.dimension).spawnParticle("minecraft:redstone_ore_dust_particle", { x, y, z }); } catch {}
+    const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
+    const ax = center.x + Math.cos(a0) * R, az = center.z + Math.sin(a0) * R, bx = center.x + Math.cos(a1) * R, bz = center.z + Math.sin(a1) * R;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    if (Math.abs(mx - vl.x) > 40 || Math.abs(mz - vl.z) > 40) continue;
+    try {
+      const vars = new MolangVariableMap();
+      vars.setFloat("variable.len", Math.hypot(bx - ax, bz - az) + 0.05);
+      vars.setFloat("variable.dx", bx - ax); vars.setFloat("variable.dy", 0); vars.setFloat("variable.dz", bz - az);
+      viewer.spawnParticle(name, { x: mx, y, z: mz }, vars);
+    } catch {}
   }
 }
 const gestureUp = (p) => { let pitch = 0; try { pitch = p.getRotation().x; } catch {} return p.isSneaking && p.isJumping && pitch < -45; };
@@ -1879,8 +1888,12 @@ function tickPursuits() {
         actionbar(t, `§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
       }
     }
-    if (now % 2 === 0) { ringUpdate(s, "cuff:ring_red"); ringUpdate(t, "cuff:ring_green"); }
-    if (now % 10 === 0) drawRing(s, t.location);
+    if (CFG.RING_MODE === "entity") { if (now % 2 === 0) { ringUpdate(s, "cuff:ring_red"); ringUpdate(t, "cuff:ring_green"); } }
+    else if (now % 10 === 0) {
+      // เหยื่อเห็น: วงสีเขียวรอบตัวเอง + วงสีแดงรอบโจร | โจรเห็น: วงสีแดงรอบเหยื่อ | คนอื่นไม่เห็นอะไร
+      drawLines(t, t.location, "green"); drawLines(t, s.location, "red");
+      drawLines(s, t.location, "red");
+    }
   }
 }
 // เหยื่อตีโจร → โจรขยับไม่ได้ 2 วิ
