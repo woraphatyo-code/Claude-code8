@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v58";
+const VERSION = "v59";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -24,6 +24,8 @@ const CFG = {
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
+  STEAL_WAIT: 5,         // ถุงมือขโมย: ต้องย่อรอก่อนเริ่มขโมย (วินาที)
+  STEAL_RANGE: 2,        // ถุงมือขโมย: เหยื่อเดินห่างเกินนี้ = ปิดหน้าต่าง + เสียงเตือนทันที
   STEAL_SECONDS: 10,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
   STEAL_COOLDOWN: 30,    // คูลดาวน์หลังใช้ (วินาที)
   STEAL_STUN: 7,         // เหยื่อจับได้ (ย่อ+เงยหน้า+กระโดด) → ขโมยโดนช็อต (วินาที)
@@ -1541,7 +1543,7 @@ function openFriskChest(p, t, tries, steal = false) {
     if (steal) { // ขโมยทันที ไม่ถามยืนยัน ไม่ถามจำนวน (เอาทั้งกอง) ไม่แจ้งเหยื่อจนกว่าจะจบ
       const taken = slotTake(t, map[i], undefined);
       const th = thefts.get(p.id);
-      if (taken) { giveKey(p, taken); if (th) th.stolen += taken.amount; run(p, "playsound random.pop @s ~ ~ ~ 0.5 1.3"); }
+      if (taken) { giveKey(p, taken); if (th) { th.stolen += taken.amount; (th.items = th.items || []).push(taken.clone()); } run(p, "playsound random.pop @s ~ ~ ~ 0.5 1.3"); }
       return again();
     }
     const doTake = (n) => {
@@ -1585,18 +1587,31 @@ function startSteal(p, t) {
   if (isLocked(p.id)) return actionbar(p, "§cคุณขโมยไม่ได้ในตอนนี้");
   if (!t || t.id === p.id) return;
   if (thefts.has(p.id) || boxes.has(p.id) || views.has(p.id) || isSearching(p.id)) return;
+  if (captives.has(t.id)) return actionbar(p, `§c${t.name} ถูกล็อกกุญแจมืออยู่ — ขโมยไม่ได้`);
   const left = stealCdLeft(p);
   if (left > 0) { run(p, "playsound random.click @s ~ ~ ~ 0.6 0.5"); return actionbar(p, `§cถุงมือขโมยยังใช้ไม่ได้ อีก ${Math.ceil(left / 20)} วิ`); }
-  if (p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE) {
-    return actionbar(p, `§cเข้าใกล้ ${t.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
+  if (!p.isSneaking) return actionbar(p, "§cต้องย่อตัว (Shift) ค้างไว้ตอนขโมย");
+  if (p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.STEAL_RANGE) {
+    return actionbar(p, `§cเข้าใกล้ ${t.name} อีกหน่อย (ภายใน ${CFG.STEAL_RANGE} บล็อก)`);
   }
-  const th = { targetId: t.id, born: system.currentTick, stolen: 0, done: false, ui: "box" };
-  thefts.set(p.id, th);
+  // ช่วงรอ (ย่อค้างไว้ก่อนจะขโมยได้) แล้วค่อยเปิดหน้าต่าง
+  thefts.set(p.id, { targetId: t.id, born: system.currentTick, stolen: 0, done: false, ui: "box", phase: "wait", items: [] });
   run(p, "playsound random.pop @s ~ ~ ~ 0.5 0.6"); // เงียบ ไม่ให้เหยื่อได้ยิน
+}
+function openStealWindow(p, t) {
+  const th = thefts.get(p.id);
+  if (!th) return;
+  th.phase = "open"; th.born = system.currentTick;
   if (CFG.FRISK_MODE === "chest" || CFG.FRISK_MODE === "form") { th.ui = "chest"; startView(p, t, true); openFriskChest(p, t, 0, true); }
   else { th.ui = "box"; openFriskBox(p, t, true); }
-  // เปิดหน้าต่างไม่สำเร็จเลย (ไม่มีเซสชันเกิดขึ้น) = ยกเลิก ไม่เสียคูลดาวน์
+  // เปิดหน้าต่างไม่สำเร็จเลย = ยกเลิก ไม่เสียคูลดาวน์
   if (th.ui !== "chest" && !boxes.has(p.id)) thefts.delete(p.id);
+}
+// ยกเลิกช่วงรอ (ยังไม่ได้ขโมย ไม่เสียคูลดาวน์)
+function cancelStealWait(sid, why) {
+  thefts.delete(sid);
+  const s = getPlayer(sid);
+  if (s) { actionbar(s, `§cยกเลิกการขโมย: ${why}`); run(s, "playsound note.bass @s ~ ~ ~ 0.8 0.6"); }
 }
 
 // เสียงไซเรนตำรวจ (สลับสูง-ต่ำ) ดังรอบตัวคนขโมย
@@ -1609,6 +1624,23 @@ function playSiren(p) {
   }
 }
 
+// เอาของที่ขโมยออกจากกระเป๋าคนขโมยแล้วคืนให้เหยื่อ คืนจำนวนชิ้นที่คืนได้
+function returnStolen(s, t, it) {
+  let need = it.amount, got = 0;
+  try {
+    const c = s.getComponent("minecraft:inventory").container;
+    for (let i = 0; i < c.size && need > 0; i++) {
+      const cur = c.getItem(i);
+      if (!cur || cur.typeId !== it.typeId || cur.nameTag !== it.nameTag) continue;
+      const k = Math.min(need, cur.amount);
+      if (k >= cur.amount) c.setItem(i, undefined); else { cur.amount -= k; c.setItem(i, cur); }
+      need -= k; got += k;
+    }
+    if (got > 0) { const out = it.clone(); out.amount = got; giveKey(t, out); }
+  } catch {}
+  return got;
+}
+
 function finishSteal(thiefId, reason) {
   const th = thefts.get(thiefId);
   if (!th || th.done) return;
@@ -1618,21 +1650,24 @@ function finishSteal(thiefId, reason) {
   // ปิดหน้าต่างของคนขโมยอัตโนมัติ
   if (boxes.has(thiefId)) endBox(thiefId);
   const v = views.get(thiefId);
-  if (v) { v.cancelled = true; }
+  if (v) { v.cancelled = true; views.delete(thiefId); }
   const s = getPlayer(thiefId), t = getPlayer(th.targetId);
   if (s) { try { uiManager.closeAllForms(s); } catch {} }
   if (reason === "caught") {
+    // คืนของที่ขโมยไปให้เจ้าของทั้งหมด (เอาออกจากกระเป๋าคนขโมย)
+    let back = 0;
+    if (s && t) for (const it of th.items || []) back += returnStolen(s, t, it);
     if (s) {
       zapHit(t, s, { stun: CFG.STEAL_STUN, color: "§c", label: "ถูกจับได้" }, true);
-      say(s, "§c✋ ถูกจับได้! ขโมยไม่สำเร็จ");
+      say(s, `§c✋ ถูกจับได้! ขโมยไม่สำเร็จ${back ? ` — ของ ${back} ชิ้นถูกคืนเจ้าของ` : ""}`);
     }
-    if (t) say(t, `§a✔ คุณจับได้ว่า ${s ? s.name : "ใครบางคน"} กำลังขโมย — ช็อตแล้ว ${CFG.STEAL_STUN} วิ`);
+    if (t) say(t, `§a✔ คุณจับได้ว่า ${s ? s.name : "ใครบางคน"} กำลังขโมย — ช็อตแล้ว ${CFG.STEAL_STUN} วิ${back ? ` และได้ของคืน ${back} ชิ้น` : ""}`);
     return;
   }
   if (s) {
     try { s.onScreenDisplay.setTitle(`§aขโมยได้ ${th.stolen} ชิ้น`, { subtitle: th.stolen > 0 ? "§7ตำรวจกำลังมา!" : "§7ไม่ได้อะไรเลย", fadeInDuration: 3, stayDuration: 50, fadeOutDuration: 10 }); } catch {}
     try { s.sendMessage(`§a[ขโมย] ขโมยจาก ${t ? t.name : "เป้าหมาย"} ได้ ${th.stolen} ชิ้น`); } catch {}
-    if (th.stolen > 0) playSiren(s);
+    if (th.stolen > 0 || reason === "far") playSiren(s);
   }
   if (t) {
     try { t.onScreenDisplay.setTitle("§c§lคุณถูกขโมย!", { subtitle: `§f${s ? s.name : "ใครบางคน"} §7ขโมยของคุณ ${th.stolen} ชิ้น`, fadeInDuration: 3, stayDuration: 60, fadeOutDuration: 10 }); } catch {}
@@ -1645,18 +1680,32 @@ function tickThefts() {
   const now = system.currentTick;
   for (const [sid, th] of [...thefts]) {
     const s = getPlayer(sid), t = getPlayer(th.targetId);
-    if (!s || !t) { finishSteal(sid, "left"); continue; }
-    // เหยื่อรู้ตัว: ย่อ + เงยหน้า + กระโดด พร้อมกัน
+    if (!s || !t) { if (th.phase === "wait") thefts.delete(sid); else finishSteal(sid, "left"); continue; }
+    // เหยื่อรู้ตัว: ย่อ + เงยหน้า + กระโดด พร้อมกัน → คนขโมยโดนช็อต ของคืนเจ้าของ
     let pitch = 0;
     try { pitch = t.getRotation().x; } catch {}
     if (t.isSneaking && t.isJumping && pitch < -45) { finishSteal(sid, "caught"); continue; }
+    const far = s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.STEAL_RANGE + 0.2;
+    if (th.phase === "wait") { // ช่วงรอ 5 วิ ก่อนเริ่มขโมย
+      if (captives.has(t.id)) { cancelStealWait(sid, `${t.name} ถูกล็อกกุญแจมือ`); continue; }
+      if (stuns.has(sid)) { cancelStealWait(sid, "ถูกช็อต"); continue; }
+      if (!s.isSneaking) { cancelStealWait(sid, "ต้องย่อตัวค้างไว้"); continue; }
+      const gh = mainHand(s);
+      if (!isStealGlove(gh)) { cancelStealWait(sid, "ต้องถือถุงมือขโมยไว้"); continue; }
+      if (far) { cancelStealWait(sid, `ห่างเกิน ${CFG.STEAL_RANGE} บล็อก`); continue; }
+      const age = now - th.born, total = CFG.STEAL_WAIT * 20;
+      if (age >= total) { openStealWindow(s, t); continue; }
+      if (age % 2 === 0) { const n = Math.min(10, Math.floor((age / total) * 10)); actionbar(s, `§cกำลังล้วงกระเป๋า ${t.name} §8[§c${"█".repeat(n)}§8${"█".repeat(10 - n)}§8] §7(ย่อค้างไว้)`); }
+      if (age % 10 === 0) run(s, "playsound armor.equip_leather @s ~ ~ ~ 0.3 1.2");
+      continue;
+    }
     const age = now - th.born;
     if (age >= CFG.STEAL_SECONDS * 20) { finishSteal(sid, "timeout"); continue; }
     if (age > 12) { // คนขโมยปิดหน้าต่างเอง = ขโมยเรียบร้อย
       const open = th.ui === "chest" ? views.has(sid) && !views.get(sid).cancelled : boxes.has(sid);
       if (!open) { finishSteal(sid, "closed"); continue; }
     }
-    if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 4) { finishSteal(sid, "far"); continue; }
+    if (far) { finishSteal(sid, "far"); continue; } // เหยื่อเดินออกเกิน 2 บล็อก: ปิดหน้าต่าง + เสียงทันที
     if (now % 2 === 0) actionbar(s, `§c⏱ ${Math.ceil((CFG.STEAL_SECONDS * 20 - age) / 20)} วิ §7| §fขโมยแล้ว §a${th.stolen} §fชิ้น`);
     if (age % 20 === 0 && age > 0) run(s, "playsound note.hat @s ~ ~ ~ 0.6 1.6");
   }
@@ -1943,9 +1992,10 @@ function tickPrompts() {
       const tt = aimedPlayer(p);
       if (tt && !thefts.has(p.id)) {
         const left = stealCdLeft(p);
-        if (left > 0) actionbar(p, `§7ถุงมือขโมยยังไม่พร้อม อีก ${Math.ceil(left / 20)} วิ`);
-        else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อขโมย`);
-        else actionbar(p, `§c[คลิกขวา] ขโมยของ §f${tt.name}`);
+        if (captives.has(tt.id)) actionbar(p, `§7${tt.name} ถูกล็อกกุญแจมืออยู่ ขโมยไม่ได้`);
+        else if (left > 0) actionbar(p, `§7ถุงมือขโมยยังไม่พร้อม อีก ${Math.ceil(left / 20)} วิ`);
+        else if (dist(p.location, tt.location) > CFG.STEAL_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อขโมย`);
+        else actionbar(p, `§c[ย่อ + คลิกขวา] ขโมยของ §f${tt.name}`);
       }
       continue;
     }
