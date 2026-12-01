@@ -182,73 +182,58 @@
         "body": {
           "position": [
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-7 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ],
           "rotation": [
-            "return (8 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (10 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
         },
         "head": {
-          "position": [
-            "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-7 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
-          ],
           "rotation": [
-            "return (28 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (18 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
         },
         "rightarm": {
-          "position": [
-            "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-7 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
-          ],
           "rotation": [
-            "return (-12 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-25 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (6 - this) * (variable.is_first_person ? 0.0 : 1.0);"
+            "return (8 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
         },
         "leftarm": {
-          "position": [
-            "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-7 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
-          ],
           "rotation": [
-            "return (-12 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-25 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);"
+            "return (-8 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
         },
         "rightleg": {
           "position": [
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-4 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ],
           "rotation": [
-            "return (78 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (80 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (2 - this) * (variable.is_first_person ? 0.0 : 1.0);"
+            "return (3 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
         },
         "leftleg": {
           "position": [
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-4 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (-6 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ],
           "rotation": [
-            "return (78 - this) * (variable.is_first_person ? 0.0 : 1.0);",
+            "return (80 - this) * (variable.is_first_person ? 0.0 : 1.0);",
             "return (0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-2 - this) * (variable.is_first_person ? 0.0 : 1.0);"
+            "return (-3 - this) * (variable.is_first_person ? 0.0 : 1.0);"
           ]
         }
       }

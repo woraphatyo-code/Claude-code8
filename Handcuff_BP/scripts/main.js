@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v65";
+const VERSION = "v66";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1912,7 +1912,9 @@ function tickPursuits() {
 // เหยื่อตีโจร → โจรขยับไม่ได้ 2 วิ
 function pursuitHit(victim, thief) {
   const pu = pursuits.get(thief.id);
-  if (!pu || pu.victimId !== victim.id || stuns.has(victim.id) || stuns.has(thief.id)) return false;
+  if (!pu || pu.victimId !== victim.id || stuns.has(victim.id)) return false;
+  // โจรคุกเข่าอยู่แล้ว: ตีด้วยมือเปล่า/ของอะไรก็ได้ = เริ่มเอาของคืน (สำรองสำหรับตอนคลิกขวามือเปล่าไม่มีอีเวนต์)
+  if (stuns.has(thief.id)) return pursuitInteract(victim, thief);
   const now = system.currentTick;
   if (pu.hitCd !== undefined && now < pu.hitCd) { actionbar(victim, `§cตีสวนให้โจรขยับไม่ได้อีกครั้งได้ใน §f${Math.ceil((pu.hitCd - now) / 20)} §cวิ`); return false; }
   pu.hitCd = now + CFG.PURSUIT_HIT_COOLDOWN * 20;
@@ -1984,6 +1986,11 @@ safeSub(world.afterEvents, "playerInteractWithEntity", (e) => {
   if (e.target && e.target.typeId === "minecraft:player" && pursuitInteract(e.player, e.target)) return;
   if (handleClick(e.player, e.itemStack, e.target)) return;
   useOnPlayer(e.player, e.target, e.itemStack);
+});
+
+safeSub(world.beforeEvents, "playerInteractWithEntity", (e) => {
+  const pl = e.player, tg = e.target;
+  if (tg && tg.typeId === "minecraft:player") system.run(() => { try { pursuitInteract(pl, tg); } catch {} });
 });
 
 safeSub(world.afterEvents, "itemUse", (e) => {
