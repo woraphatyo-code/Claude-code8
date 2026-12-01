@@ -277,6 +277,76 @@
             "default"
           ]
         }
+      },
+      {
+        "count_tab": {
+          "type": "stack_panel",
+          "orientation": "horizontal",
+          "size": [
+            110,
+            12
+          ],
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [
+            -26,
+            6
+          ],
+          "layer": 6,
+          "collection_name": "form_buttons",
+          "controls": [
+            {
+              "holder": {
+                "type": "panel",
+                "size": [
+                  110,
+                  12
+                ],
+                "collection_index": 45,
+                "controls": [
+                  {
+                    "lbl@cuff_chest.info_count_label": {}
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "clock_tab": {
+          "type": "stack_panel",
+          "orientation": "horizontal",
+          "size": [
+            40,
+            12
+          ],
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [
+            66,
+            6
+          ],
+          "layer": 6,
+          "collection_name": "form_buttons",
+          "controls": [
+            {
+              "holder": {
+                "type": "panel",
+                "size": [
+                  40,
+                  12
+                ],
+                "collection_index": 46,
+                "controls": [
+                  {
+                    "img@cuff_chest.clock_image": {}
+                  }
+                ]
+              }
+            }
+          ]
+        }
       }
     ]
   },
@@ -314,6 +384,65 @@
             }
           ]
         }
+      }
+    ]
+  },
+  "clock_flip": {
+    "anim_type": "flip_book",
+    "initial_uv": [
+      0,
+      0
+    ],
+    "frame_count": 11,
+    "frame_step": 0,
+    "fps": 1.0,
+    "easing": "linear",
+    "looping": false
+  },
+  "clock_image": {
+    "type": "image",
+    "size": [
+      40,
+      12
+    ],
+    "layer": 6,
+    "uv": "@cuff_chest.clock_flip",
+    "uv_size": [
+      120,
+      36
+    ],
+    "bindings": [
+      {
+        "binding_name": "#form_button_texture",
+        "binding_name_override": "#texture",
+        "binding_type": "collection",
+        "binding_collection_name": "form_buttons"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
+        "target_property_name": "#visible"
+      }
+    ]
+  },
+  "info_count_label": {
+    "type": "label",
+    "layer": 6,
+    "text": "#form_button_text",
+    "localize": false,
+    "shadow": true,
+    "color": [
+      1,
+      1,
+      1
+    ],
+    "anchor_from": "left_middle",
+    "anchor_to": "left_middle",
+    "bindings": [
+      {
+        "binding_name": "#form_button_text",
+        "binding_type": "collection",
+        "binding_collection_name": "form_buttons"
       }
     ]
   }

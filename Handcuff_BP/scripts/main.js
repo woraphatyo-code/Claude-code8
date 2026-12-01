@@ -1,9 +1,9 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
-import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft/server-ui";
+import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from "@minecraft/server-ui";
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v57";
+const VERSION = "v58";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -20,10 +20,11 @@ const CFG = {
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
+  FRISK_COOLDOWN: 5,     // ถุงมือค้นตัว: คูลดาวน์หลังใช้เสร็จ (วินาที)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
-  STEAL_SECONDS: 5,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
+  STEAL_SECONDS: 10,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
   STEAL_COOLDOWN: 30,    // คูลดาวน์หลังใช้ (วินาที)
   STEAL_STUN: 7,         // เหยื่อจับได้ (ย่อ+เงยหน้า+กระโดด) → ขโมยโดนช็อต (วินาที)
   FRISK_CONFIRM: true,   // ถามยืนยันก่อนยึด (หน้าต่าง "คุณต้องการยึด ... หรือไม่" พร้อมรูปไอเท็ม)
@@ -1193,11 +1194,15 @@ function friskEntries(target) {
 }
 
 const isGlove = (item) => !!item && item.typeId === GLOVE_ID;
+const friskCd = new Map(); // searcherId -> tick ที่ค้นตัวได้อีกครั้ง
+const friskCdLeft = (p) => Math.max(0, (friskCd.get(p.id) ?? 0) - system.currentTick);
 const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId === id) return true; return false; };
 function startFrisk(p, target) {
   if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
   if (arrests.has(p.id) || workerOf.has(p.id) || isSearching(p.id)) return actionbar(p, "§cคุณกำลังทำอย่างอื่นอยู่");
   if (target.id === p.id) return;
+  const fl = friskCdLeft(p);
+  if (fl > 0) { run(p, "playsound random.click @s ~ ~ ~ 0.6 0.5"); return actionbar(p, `§cถุงมือค้นตัวยังใช้ไม่ได้ อีก ${Math.ceil(fl / 20)} วิ`); }
   if (frisks.has(target.id)) return actionbar(p, "§cมีคนกำลังค้นตัวคนนี้อยู่");
   if (p.dimension.id !== target.dimension.id || dist(p.location, target.location) > CFG.ACTION_RANGE) {
     return actionbar(p, `§cเข้าใกล้ ${target.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
@@ -1212,6 +1217,7 @@ function cancelFrisk(targetId, reason) {
   const f = frisks.get(targetId);
   if (!f) return;
   frisks.delete(targetId);
+  friskCd.set(f.searcherId, system.currentTick + CFG.FRISK_COOLDOWN * 20);
   const s = getPlayer(f.searcherId), t = getPlayer(targetId);
   if (s) actionbar(s, `§cยกเลิกการค้นตัว: ${reason}`);
   if (t) actionbar(t, "§aไม่มีใครค้นตัวคุณแล้ว");
@@ -1362,6 +1368,7 @@ function endBox(searcherId) {
   const b = boxes.get(searcherId);
   if (!b) return;
   boxes.delete(searcherId);
+  if (!b.steal) friskCd.set(searcherId, system.currentTick + CFG.FRISK_COOLDOWN * 20);
   const s = getPlayer(searcherId);
   try { // ของที่ถูกใส่ค้างในกล่อง คืนให้ผู้ค้น
     const c = b.entity.getComponent("minecraft:inventory").container;
@@ -1466,7 +1473,11 @@ function slotTake(t, ref, n) {
 /** searcherId -> { targetId, born, cancelled } */
 const views = new Map();
 function startView(s, t, steal = false) { views.set(s.id, { targetId: t.id, born: system.currentTick, cancelled: false, steal }); }
-function endView(sid) { views.delete(sid); }
+function endView(sid) {
+  const v = views.get(sid);
+  if (v && !v.steal) friskCd.set(sid, system.currentTick + CFG.FRISK_COOLDOWN * 20); // ปิดหน้าต่างค้นตัว = เริ่มคูลดาวน์
+  views.delete(sid);
+}
 function viewCancelled(p) { const v = views.get(p.id); return !v || v.cancelled; }
 function tickViews() {
   const now = system.currentTick;
@@ -1504,7 +1515,16 @@ function openFriskChest(p, t, tries, steal = false) {
     form.button(`${cnt}${en ? "§d" : ""}${itemLabel(it)}${en ? " §d✦เอนชาร์จ" : ""}§r §8x${it.amount}`, iconPath(it.typeId));
   };
   items.forEach(addBtn);   // ปุ่ม 0-44 = ของเป้าหมาย (กดเพื่อยึด)
+  // ปุ่ม 45 = ข้อความจำนวนของ, ปุ่ม 46 = รูปนาฬิกานับถอยหลัง (หน้าจอ ui/cuff_chest.json วาดเป็นแถบข้อมูลด้านบน)
+  const total = items.reduce((n, it) => n + (it ? it.amount : 0), 0), used = items.filter(Boolean).length;
+  form.button(`§fของในตัว §e${total} §fชิ้น §7(${used} ช่อง)`);
+  const th0 = steal ? thefts.get(p.id) : undefined;
+  if (th0) {
+    const left = Math.max(0, Math.min(CFG.STEAL_SECONDS, Math.ceil((CFG.STEAL_SECONDS * 20 - (system.currentTick - th0.born)) / 20)));
+    form.button(`clock#${left}`, `textures/ui/cuff_clock/${left}`);
+  } else form.button("");
   form.show(p).then((res) => {
+    if (steal && !thefts.has(p.id)) { endView(p.id); return; } // ขโมยจบแล้ว (หมดเวลา/ถูกปิดอัตโนมัติ)
     if (res.canceled) {
       if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFriskChest(p, t, tries + 1, steal), 10);
       else if (steal) { endView(p.id); finishSteal(p.id, "closed"); } // ปิดหน้าต่างเอง = ขโมยเรียบร้อย
@@ -1595,11 +1615,12 @@ function finishSteal(thiefId, reason) {
   th.done = true;
   thefts.delete(thiefId);
   stealCd.set(thiefId, system.currentTick + CFG.STEAL_COOLDOWN * 20);
-  // ปิดหน้าต่างของคนขโมย
+  // ปิดหน้าต่างของคนขโมยอัตโนมัติ
   if (boxes.has(thiefId)) endBox(thiefId);
   const v = views.get(thiefId);
   if (v) { v.cancelled = true; }
   const s = getPlayer(thiefId), t = getPlayer(th.targetId);
+  if (s) { try { uiManager.closeAllForms(s); } catch {} }
   if (reason === "caught") {
     if (s) {
       zapHit(t, s, { stun: CFG.STEAL_STUN, color: "§c", label: "ถูกจับได้" }, true);
@@ -1932,7 +1953,9 @@ function tickPrompts() {
       if (isSearching(p.id)) continue;
       const tt = aimedPlayer(p);
       if (tt) {
-        if (frisks.has(tt.id)) actionbar(p, `§7มีคนกำลังค้นตัว ${tt.name} อยู่`);
+        const fl = friskCdLeft(p);
+        if (fl > 0) actionbar(p, `§7ถุงมือค้นตัวยังไม่พร้อม อีก ${Math.ceil(fl / 20)} วิ`);
+        else if (frisks.has(tt.id)) actionbar(p, `§7มีคนกำลังค้นตัว ${tt.name} อยู่`);
         else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อค้นตัว (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
         else actionbar(p, `§e[คลิกขวา] ค้นตัว §f${tt.name}`);
       }
