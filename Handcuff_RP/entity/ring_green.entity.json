@@ -1,0 +1,20 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "cuff:ring_green",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/ring_green"
+      },
+      "geometry": {
+        "default": "geometry.cuff.ring"
+      },
+      "render_controllers": [
+        "controller.render.default"
+      ]
+    }
+  }
+}
