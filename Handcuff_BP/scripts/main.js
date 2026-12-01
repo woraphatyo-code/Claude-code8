@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v69";
+const VERSION = "v70";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -25,7 +25,7 @@ const CFG = {
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
   STEAL_WAIT: 5,         // ถุงมือขโมย: ต้องย่อรอก่อนเริ่มขโมย (วินาที)
-  STEAL_RANGE: 2,        // ถุงมือขโมย: เหยื่อเดินห่างเกินนี้ = ปิดหน้าต่าง + เสียงเตือนทันที
+  STEAL_RANGE: 1.5,      // ถุงมือขโมย: เหยื่อเดินห่างเกินนี้ = ปิดหน้าต่าง + เสียงเตือนทันที
   PURSUIT_RADIUS: 15,    // หลังขโมยเสร็จ: วงรัศมีรอบเหยื่อ (บล็อก) โจรออกนอกวง = เริ่มนับถอยหลัง
   RING_MODE: "player",   // "player" = เส้นวงให้เห็นเฉพาะโจรกับเหยื่อ (อนุภาคเส้นยาว) | "entity" = เส้นเอนทิตีจริง ทุกคนเห็น
   PURSUIT_HEIGHT: 4,     // ความสูงของวง (บล็อกเหนือ/ใต้ตัวเหยื่อ) กันโจรปีนบันได/หอสูงแล้วยังอยู่ในวง
@@ -35,7 +35,7 @@ const CFG = {
   PURSUIT_FREEZE_THIEF: 3,    // โจรขยับไม่ได้เมื่อถูกเหยื่อตี (วินาที) — อนิเมชันคุกเข่ายาว 3 วิ (animation.cuff.kneel)
   PURSUIT_HIT_COOLDOWN: 15,   // เหยื่อตีสวนให้โจรขยับไม่ได้ได้อีกครั้งหลังกี่วินาที
   RECOVER_SECONDS: 2,    // เหยื่อคลิกขวาที่ตัวโจรค้างไว้ครบเท่านี้ = ได้ของคืนครบ
-  RECOVER_RANGE: 3,
+  RECOVER_RANGE: 1.5,
   STEAL_SECONDS: 10,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
   STEAL_COOLDOWN: 30,    // คูลดาวน์หลังใช้ (วินาที)
   STEAL_STUN: 7,         // เหยื่อจับได้ (ย่อ+เงยหน้า+กระโดด) → ขโมยโดนช็อต (วินาที)
@@ -1236,6 +1236,7 @@ const friskCdLeft = (p) => Math.max(0, (friskCd.get(p.id) ?? 0) - system.current
 const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId === id) return true; return false; };
 function startFrisk(p, target) {
   if (inPursuit(p.id)) return banMsg(p);
+  if (gloveBlocked(target.id)) return actionbar(p, `§c${target.name} กำลังถูกขโมย/ไล่ล่า — ใช้ถุงมือค้นตัวกับเขาไม่ได้`);
   if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
   if (arrests.has(p.id) || workerOf.has(p.id) || isSearching(p.id)) return actionbar(p, "§cคุณกำลังทำอย่างอื่นอยู่");
   if (target.id === p.id) return;
@@ -1621,6 +1622,7 @@ const stealCdLeft = (p) => Math.max(0, (stealCd.get(p.id) ?? 0) - system.current
 
 function startSteal(p, t) {
   if (inPursuit(p.id)) return banMsg(p);
+  if (t && gloveBlocked(t.id)) return actionbar(p, `§c${t.name} กำลังถูกขโมย/ไล่ล่า — ใช้ถุงมือขโมยกับเขาไม่ได้`);
   if (isLocked(p.id)) return actionbar(p, "§cคุณขโมยไม่ได้ในตอนนี้");
   if (!t || t.id === p.id) return;
   if (thefts.has(p.id) || boxes.has(p.id) || views.has(p.id) || isSearching(p.id)) return;
@@ -1664,19 +1666,23 @@ function playSiren(p) {
 }
 
 // เอาของที่ขโมยออกจากกระเป๋าคนขโมยแล้วคืนให้เหยื่อ คืนจำนวนชิ้นที่คืนได้
-function returnStolen(s, t, it) {
-  let need = it.amount, got = 0;
+function removeFromInv(p, typeId, nameTag, amount) {
+  let need = amount, got = 0;
   try {
-    const c = s.getComponent("minecraft:inventory").container;
+    const c = p.getComponent("minecraft:inventory").container;
     for (let i = 0; i < c.size && need > 0; i++) {
       const cur = c.getItem(i);
-      if (!cur || cur.typeId !== it.typeId || cur.nameTag !== it.nameTag) continue;
+      if (!cur || cur.typeId !== typeId || cur.nameTag !== nameTag) continue;
       const k = Math.min(need, cur.amount);
       if (k >= cur.amount) c.setItem(i, undefined); else { cur.amount -= k; c.setItem(i, cur); }
       need -= k; got += k;
     }
-    if (got > 0) { const out = it.clone(); out.amount = got; giveKey(t, out); }
   } catch {}
+  return got;
+}
+function returnStolen(s, t, it) {
+  const got = removeFromInv(s, it.typeId, it.nameTag, it.amount);
+  if (got > 0) { try { const out = it.clone(); out.amount = got; giveKey(t, out); } catch {} }
   return got;
 }
 
@@ -1760,9 +1766,133 @@ const pursuits = new Map();
 const bar = (n, total, col) => { const k = Math.max(0, Math.min(10, Math.round((n / total) * 10))); return `§8[${col}${"█".repeat(k)}§8${"█".repeat(10 - k)}§8]`; };
 
 const chat = (p, text) => { try { p.sendMessage(text); } catch {} };
-const GESTURE_TXT = "ย่อตัว + เงยหน้าขึ้น + กระโดด";
+// ===== เก็บสถานะข้ามการออกเกม: รายการ "ต้องคืน/ต้องยึด" ที่จะทำเมื่อผู้เล่นกลับเข้าเกม =====
+const PUR_PROP = "cuff:pursuit", PEND_PROP = "cuff:pending";
+function serItem(it) {
+  const o = { t: it.typeId, a: it.amount };
+  try { if (it.nameTag) o.n = it.nameTag; } catch {}
+  try { const l = it.getLore(); if (l && l.length) o.l = l; } catch {}
+  try { const e = it.getComponent("minecraft:enchantable"); if (e) { const list = e.getEnchantments().map((x) => [x.type.id, x.level]); if (list.length) o.e = list; } } catch {}
+  try { const d = it.getComponent("minecraft:durability"); if (d && d.damage) o.d = d.damage; } catch {}
+  return o;
+}
+function deserItem(o) {
+  try {
+    const it = new ItemStack(o.t, o.a);
+    if (o.n) it.nameTag = o.n;
+    if (o.l) it.setLore(o.l);
+    if (o.d) { const d = it.getComponent("minecraft:durability"); if (d) d.damage = o.d; }
+    if (o.e) { const e = it.getComponent("minecraft:enchantable"); if (e) for (const [id, lv] of o.e) { try { e.addEnchantment({ type: id, level: lv }); } catch {} } }
+    return it;
+  } catch { return undefined; }
+}
+function loadPending() { try { const r = world.getDynamicProperty(PEND_PROP); return typeof r === "string" ? JSON.parse(r) : []; } catch { return []; } }
+function savePending(l) { try { world.setDynamicProperty(PEND_PROP, l.length ? JSON.stringify(l) : undefined); } catch {} }
+function addPending(playerId, kind, ser) { if (!ser || !ser.length) return; const l = loadPending(); l.push({ id: playerId, kind, items: ser }); savePending(l); }
+function applyPending(p) {
+  const l = loadPending(), mine = l.filter((x) => x.id === p.id);
+  if (!mine.length) return;
+  savePending(l.filter((x) => x.id !== p.id));
+  for (const x of mine) {
+    let n = 0;
+    if (x.kind === "give") { for (const o of x.items) { const it = deserItem(o); if (it) { giveKey(p, it); n += it.amount; } } if (n) chat(p, `§a[ของคืน] คุณได้ของที่ถูกขโมยคืน ${n} ชิ้น`); }
+    else { for (const o of x.items) n += removeFromInv(p, o.t, o.n, o.a); if (n) chat(p, `§c[ยึดคืน] ของที่ขโมยมา ${n} ชิ้นถูกยึดคืนเจ้าของ เพราะคุณออกเกมตอนกำลังหนี`); }
+  }
+}
+function savePursuits() {
+  try { const l = [...pursuits.values()].map((pu) => ({ t: pu.thiefId, v: pu.victimId, i: pu.ser })); world.setDynamicProperty(PUR_PROP, l.length ? JSON.stringify(l) : undefined); } catch {}
+}
+// เซิร์ฟเวอร์/โฮสต์ปิดระหว่างไล่ล่า (ออกพร้อมกัน): เหยื่อได้ของคืน โจรถูกยึดเมื่อกลับมา
+system.runTimeout(() => {
+  try {
+    const raw = world.getDynamicProperty(PUR_PROP);
+    if (typeof raw === "string") {
+      for (const x of JSON.parse(raw)) { addPending(x.v, "give", x.i); addPending(x.t, "take", x.i); }
+      world.setDynamicProperty(PUR_PROP, undefined);
+    }
+  } catch {}
+  for (const p of world.getAllPlayers()) applyPending(p);
+}, 10);
+/** ออกเกมใกล้กัน: ใช้ตัดสินกรณีออกพร้อมกัน */
+const leaveLimbo = [];
+function pursuitLeave(id) {
+  const now = system.currentTick;
+  for (let i = leaveLimbo.length - 1; i >= 0; i--) {
+    const lb = leaveLimbo[i];
+    if (now - lb.tick > 20) { leaveLimbo.splice(i, 1); continue; }
+    if (lb.leaver === "victim" && lb.thiefId === id) { // เหยื่อออกก่อนแล้วโจรออกตามทันที = ออกพร้อมกัน → เหยื่อได้ของคืน
+      leaveLimbo.splice(i, 1);
+      addPending(lb.victimId, "give", lb.ser); addPending(lb.thiefId, "take", lb.ser);
+      return;
+    }
+    if (lb.leaver === "thief" && lb.victimId === id) { leaveLimbo.splice(i, 1); return; } // เหยื่อได้ของไปแล้ว
+  }
+  let pu = pursuits.get(id);
+  if (pu) { // โจรออกตอนกำลังหนี → เหยื่อได้ของคืน
+    dropPursuit(id);
+    const v = getPlayer(pu.victimId);
+    addPending(id, "take", pu.ser);
+    if (v) { let n = 0; for (const o of pu.ser) { const it = deserItem(o); if (it) { giveKey(v, it); n += it.amount; } } chat(v, `§a✔ โจรออกเกมตอนหนี คุณได้ของคืน ${n} ชิ้น`); say(v, "§a✔ ได้ของคืน (โจรออกเกม)"); }
+    else addPending(pu.victimId, "give", pu.ser);
+    leaveLimbo.push({ tick: now, leaver: "thief", thiefId: id, victimId: pu.victimId, ser: pu.ser });
+    return;
+  }
+  for (const [tid, q] of [...pursuits]) if (q.victimId === id) { // เหยื่อออกตอนกำลังจับโจร → โจรได้ของไป
+    dropPursuit(tid);
+    const th = getPlayer(tid);
+    if (th) { chat(th, "§a✔ เหยื่อออกเกม ของที่ขโมยเป็นของคุณถาวร"); say(th, "§a✔ ของเป็นของคุณถาวร (เหยื่อออกเกม)"); }
+    leaveLimbo.push({ tick: now, leaver: "victim", thiefId: tid, victimId: id, ser: q.ser });
+    return;
+  }
+}
+/** ตายระหว่างไล่ล่า: โจรตาย → เหยื่อได้ของคืน / เหยื่อตาย → โจรได้ / ตายคู่ → ของตกพื้น ไม่คืน */
+function pursuitDeath(dead) {
+  for (const [tid, pu] of [...pursuits]) {
+    const role = tid === dead.id ? "thief" : pu.victimId === dead.id ? "victim" : undefined;
+    if (!role) continue;
+    pu.dead = pu.dead || {}; pu.dead[role] = true;
+    if (role === "thief") { pu.deathLoc = { ...dead.location }; pu.deathDim = dead.dimension; }
+    if (!pu.resolving) { pu.resolving = true; system.runTimeout(() => resolvePursuitDeath(tid), 8); }
+  }
+}
+function resolvePursuitDeath(tid) {
+  const pu = pursuits.get(tid);
+  if (!pu) return;
+  dropPursuit(tid);
+  const both = pu.dead && pu.dead.thief && pu.dead.victim;
+  if (both) return; // ตายคู่: ของตกที่พื้นตามปกติ
+  const v = getPlayer(pu.victimId), th = getPlayer(tid);
+  if (pu.dead && pu.dead.victim) { if (th) { chat(th, "§a✔ เหยื่อตาย ของที่ขโมยเป็นของคุณ"); say(th, "§a✔ ของเป็นของคุณ (เหยื่อตาย)"); } return; }
+  if (pu.dead && pu.dead.thief && v) { // โจรตาย → เหยื่อได้ของคืน (ดึงจากของที่ตก/กระเป๋าโจร กันของซ้ำ)
+    let back = 0;
+    for (const o of pu.ser) {
+      let need = o.a;
+      if (th) need -= removeFromInv(th, o.t, o.n, need);
+      let got = o.a - need;
+      try {
+        if (need > 0 && pu.deathDim && pu.deathLoc) {
+          for (const e of pu.deathDim.getEntities({ type: "minecraft:item", location: pu.deathLoc, maxDistance: 6 })) {
+            if (need <= 0) break;
+            const st = e.getComponent("minecraft:item")?.itemStack;
+            if (!st || st.typeId !== o.t || st.nameTag !== o.n) continue;
+            const k = Math.min(need, st.amount);
+            if (k >= st.amount) e.remove(); else { st.amount -= k; try { e.remove(); pu.deathDim.spawnItem(st, pu.deathLoc); } catch {} }
+            need -= k; got += k;
+          }
+        }
+      } catch {}
+      if (got > 0) { const it = deserItem(o); if (it) { it.amount = got; giveKey(v, it); back += got; } }
+    }
+    chat(v, `§a✔ โจรตาย คุณได้ของคืน ${back} ชิ้น`); say(v, "§a✔ ได้ของคืน (โจรตาย)");
+  }
+}
+// กันการสั่งใช้ถุงมือกับผู้เล่นที่กำลังขโมย/ถูกขโมย/ไล่ล่าอยู่
+const isStealing = (id) => { if (thefts.has(id)) return true; for (const th of thefts.values()) if (th.targetId === id) return true; return false; };
+const gloveBlocked = (id) => inPursuit(id) || isStealing(id);
+const GESTURE_TXT = "ย่อตัว + หงายหน้าขึ้น + กระโดดค้างไว้";
 function startPursuit(s, t, th) {
-  pursuits.set(s.id, { thiefId: s.id, victimId: t.id, items: th.items, born: system.currentTick, outStart: undefined, rec: undefined, gs: 0, gv: 0 });
+  pursuits.set(s.id, { thiefId: s.id, victimId: t.id, items: th.items, ser: th.items.map(serItem), born: system.currentTick, outStart: undefined, rec: undefined, gs: 0, gv: 0 });
+  savePursuits();
   freezeQuiet(t, CFG.PURSUIT_FREEZE_VICTIM, "§cคุณถูกขโมย! ขยับไม่ได้");
   // คำแนะนำ (บอกหลังขโมยเสร็จเท่านั้น ไม่บอกตอนกำลังขโมย)
   chat(t, `§e[คำแนะนำ] คุณถูกขโมยไป ${th.stolen} ชิ้น:\n§7• ตี ${s.name} = เขาขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ\n§7• คลิกขวาที่ตัวโจรแล้วอยู่ใกล้ ${CFG.RECOVER_SECONDS} วิ = ได้ของคืนครบ\n§7• ถ้าโจรอยู่นอกวงสีเขียว (${CFG.PURSUIT_RADIUS} บล็อก สูง ${CFG.PURSUIT_HEIGHT}) ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของหายถาวร\n§7• ${GESTURE_TXT} = ยอมแพ้ (ยอมเสียของ)`);
@@ -1823,6 +1953,7 @@ function endRing(id) {
 function dropPursuit(sid) {
   const pu = pursuits.get(sid);
   pursuits.delete(sid);
+  savePursuits();
   endRing(sid);
   if (pu) endRing(pu.victimId);
 }
@@ -1848,6 +1979,7 @@ const gestureUp = (p) => { let pitch = 0; try { pitch = p.getRotation().x; } cat
 function tickPursuits() {
   const now = system.currentTick;
   for (const [sid, pu] of [...pursuits]) {
+    if (pu.resolving) continue;
     const s = getPlayer(sid), t = getPlayer(pu.victimId);
     if (!s || !t) { dropPursuit(sid); continue; }
     const age = now - pu.born;
@@ -1883,7 +2015,7 @@ function tickPursuits() {
     // เหยื่อกำลังเอาของคืน (คลิกขวาที่ตัวโจรแล้วรอ)
     if (pu.rec !== undefined) {
       const total = CFG.RECOVER_SECONDS * 20, el = now - pu.rec;
-      if (stuns.has(t.id) || dd > CFG.RECOVER_RANGE) { pu.rec = undefined; actionbar(t, "§cเอาของคืนไม่สำเร็จ: ต้องอยู่ใกล้โจร (คลิกขวาที่ตัวโจรใหม่)"); }
+      if (stuns.has(t.id) || dd > CFG.RECOVER_RANGE + 0.3) { pu.rec = undefined; actionbar(t, "§cเอาของคืนไม่สำเร็จ: ต้องอยู่ใกล้โจร (คลิกขวาที่ตัวโจรใหม่)"); }
       else if (el >= total + 6) { endPursuit(sid, "recovered"); continue; } // หลอดเต็มค้างไว้ครู่หนึ่งก่อนจบ ให้เห็นว่าเต็มจริง
       else {
         const e = Math.min(el, total);
@@ -1931,7 +2063,7 @@ function pursuitInteract(victim, thief) {
   if (!pu || pu.victimId !== victim.id) return false;
   if (stuns.has(victim.id)) return true;
   if (pu.rec === undefined) {
-    if (dist(victim.location, thief.location) > CFG.RECOVER_RANGE) { actionbar(victim, "§cเข้าไปใกล้โจรอีกหน่อย"); return true; }
+    if (dist(victim.location, thief.location) > CFG.RECOVER_RANGE) { actionbar(victim, `§cเข้าไปใกล้โจรอีกหน่อย (ภายใน ${CFG.RECOVER_RANGE} บล็อก)`); return true; }
     pu.rec = system.currentTick;
     run(victim, "playsound random.pop @s ~ ~ ~ 0.6 0.8");
     actionbar(victim, `§aเริ่มเอาของคืน... อยู่ใกล้โจรไว้ ${CFG.RECOVER_SECONDS} วิ`);
@@ -2114,6 +2246,7 @@ safeSub(world.afterEvents, "entityDie", ({ deadEntity }) => {
   cancelArrest(deadEntity.id, "ผู้เล่นตาย");
   dropWorksOf(deadEntity.id);
   endStun(deadEntity.id, true);
+  pursuitDeath(deadEntity);
   if (captives.has(deadEntity.id)) release(deadEntity.id, undefined);
 });
 safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
@@ -2121,7 +2254,7 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   stuns.delete(playerId);
   eats.delete(playerId);
   if (thefts.has(playerId)) finishSteal(playerId, "left");
-  for (const [tid, pu] of [...pursuits]) if (tid === playerId || pu.victimId === playerId) dropPursuit(tid);
+  pursuitLeave(playerId);
   for (const [tid2, th2] of [...thefts]) if (th2.targetId === playerId) finishSteal(tid2, "left");
   endBox(playerId);
   endView(playerId);
@@ -2138,6 +2271,9 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
 // เข้าโลก: แสดงข้อความยืนยันว่ามอดเวอร์ชันล่าสุดโหลดแล้ว + คนถูกจับกลับมาก็ทำท่าต่อ
 safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   if (!initialSpawn) return;
+  for (const [tid, pu] of [...pursuits]) if (tid === player.id || pu.victimId === player.id) dropPursuit(tid); // ล้างวง/สถานะค้างของคนที่เพิ่งกลับเข้าเกม
+  endRing(player.id);
+  system.runTimeout(() => applyPending(player), 30);
   system.runTimeout(() => {
     try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔ §7| §6by ${WATERMARK}`); } catch {}
     if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
@@ -2232,6 +2368,7 @@ function tickPrompts() {
       if (tt && !thefts.has(p.id)) {
         const left = stealCdLeft(p);
         if (captives.has(tt.id)) actionbar(p, `§7${tt.name} ถูกล็อกกุญแจมืออยู่ ขโมยไม่ได้`);
+        else if (gloveBlocked(tt.id)) actionbar(p, `§7${tt.name} กำลังถูกขโมย/ไล่ล่า ใช้ถุงมือขโมยกับเขาไม่ได้`);
         else if (left > 0) actionbar(p, `§7ถุงมือขโมยยังไม่พร้อม อีก ${Math.ceil(left / 20)} วิ`);
         else if (dist(p.location, tt.location) > CFG.STEAL_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อขโมย`);
         else actionbar(p, `§c[ย่อ + คลิกขวา] ขโมยของ §f${tt.name}`);
@@ -2244,6 +2381,7 @@ function tickPrompts() {
       if (tt) {
         const fl = friskCdLeft(p);
         if (fl > 0) actionbar(p, `§7ถุงมือค้นตัวยังไม่พร้อม อีก ${Math.ceil(fl / 20)} วิ`);
+        else if (gloveBlocked(tt.id)) actionbar(p, `§7${tt.name} กำลังถูกขโมย/ไล่ล่า ใช้ถุงมือค้นตัวกับเขาไม่ได้`);
         else if (frisks.has(tt.id)) actionbar(p, `§7มีคนกำลังค้นตัว ${tt.name} อยู่`);
         else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อค้นตัว (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
         else actionbar(p, `§e[คลิกขวา] ค้นตัว §f${tt.name}`);
