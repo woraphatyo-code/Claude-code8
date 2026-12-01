@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason } from "@minecraft
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v54";
+const VERSION = "v55";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -23,6 +23,9 @@ const CFG = {
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "auto",    // "auto" = ใช้ VirtualContainer (หีบจริงเปิดอัตโนมัติ) ถ้าเกมมี ไม่งั้นใช้ box | "vc" | "box" (กล่องจริง คลิกขวาเปิด) | "chest" (หน้าต่างไอคอน) | "form" (รายการ)
   BOX_SECONDS: 90,       // กล่องค้นตัวอยู่ได้นานสุด (วินาที) เกินแล้วหายเอง
+  STEAL_SECONDS: 5,      // ถุงมือขโมย: เวลาขโมยต่อครั้ง (วินาที)
+  STEAL_COOLDOWN: 30,    // คูลดาวน์หลังใช้ (วินาที)
+  STEAL_STUN: 7,         // เหยื่อจับได้ (ย่อ+เงยหน้า+กระโดด) → ขโมยโดนช็อต (วินาที)
   FRISK_CONFIRM: true,   // ถามยืนยันก่อนยึด (หน้าต่าง "คุณต้องการยึด ... หรือไม่" พร้อมรูปไอเท็ม)
   FRISK_CONFISCATE: true, // ในหน้าต่างค้นตัว แตะรายการเพื่อยึดของ (ปิดได้ = ดูอย่างเดียว)
   DECOY_SECONDS: 30,     // กระป๋องหลอก 1 อัน = หลอก 30 วิ (กินเพิ่ม = บวกเวลาต่อ)
@@ -45,6 +48,7 @@ const CANISTER_ID = "cuff:stun_canister"; // ระเบิดไฟฟ้า (
 const BATON_ID = "cuff:stun_baton";
 const DECOY_ID = "cuff:decoy_can";
 const GLOVE_ID = "cuff:search_gloves"; // ถุงมือค้นตัว
+const STEAL_ID = "cuff:steal_gloves";   // ถุงมือขโมย
 const BROKEN_ID = "cuff:broken_handcuffs";
 const TAG_MARK = "§8[§aกุญแจ§8]";
 const KEY_LORE = "§8id:";
@@ -540,12 +544,19 @@ function attempt(s, actor) {
 function handleClick(p, item, hint) {
   const tool = isTool(item) ? item.typeId : undefined;
   const isCap = captives.has(p.id);
-  const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item), dec = isDecoy(item), glove = isGlove(item);
-  if (!isCap && !tool && !gun && !chainItem && !can && !dec && !glove && !workerOf.has(p.id)) return false;
+  const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item), dec = isDecoy(item), glove = isGlove(item), sglove = isStealGlove(item);
+  if (!isCap && !tool && !gun && !chainItem && !can && !dec && !glove && !sglove && !workerOf.has(p.id)) return false;
   const now = system.currentTick;
   if (now - (lastClick.get(p.id) ?? -99) < 3) return true; // อีเวนต์เดียวกันที่เด้งมาหลายทาง
   lastClick.set(p.id, now);
   if (dec) { startEat(p, item); return true; }
+  if (sglove) {
+    if (isCap) { actionbar(p, "§cคุณถูกจับอยู่ ขโมยไม่ได้"); return true; }
+    const tg = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
+    if (!tg) actionbar(p, "§cเล็งไปที่ผู้เล่นที่จะขโมยแล้วคลิกขวาด้วยถุงมือขโมย");
+    else startSteal(p, tg);
+    return true;
+  }
   if (glove) {
     if (isCap) { actionbar(p, "§cคุณถูกจับอยู่ ค้นตัวคนอื่นไม่ได้"); return true; }
     const tg = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
@@ -1409,12 +1420,12 @@ function createVC(title) {
   for (const o of tries) { try { return mgr.create(o); } catch (e) { last = e; } }
   throw last;
 }
-function openFriskVC(s, t) {
-  if (!CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0);
+function openFriskVC(s, t, steal = false) {
+  if (!steal && !CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0);
   endBox(s.id);
   let vc;
   try {
-    vc = createVC(`ค้นตัว ${t.name}`);
+    vc = createVC(steal ? `§c§lขโมย §r§f${t.name}` : `ค้นตัว ${t.name}`);
     const map = boxMap();
     const c = typeof vc.getItem === "function" ? vc : (vc.container ?? vc);
     const snap = [];
@@ -1423,26 +1434,26 @@ function openFriskVC(s, t) {
       snap.push(sigOf(it));
       if (it) c.setItem(i, it);
     }
-    const sess = { vc, targetId: t.id, snap, map, born: system.currentTick, closed: false };
+    const sess = { vc, targetId: t.id, snap, map, born: system.currentTick, closed: false, steal };
     boxes.set(s.id, sess);
     const tryOpen = (n) => {
       try { vc.open(s); run(s, "playsound random.chestopen @a ~ ~ ~ 0.8 1.1"); }
-      catch { if (n < 20 && boxes.get(s.id) === sess) system.runTimeout(() => tryOpen(n + 1), 10); else { endBox(s.id); openFrisk(s, t, 0); } } // เปิดไม่ได้ (เช่นกำลังเปิดหน้าจออื่น)
+      catch { if (n < 20 && boxes.get(s.id) === sess) system.runTimeout(() => tryOpen(n + 1), 10); else { endBox(s.id); if (!steal) openFrisk(s, t, 0); } } // เปิดไม่ได้ (เช่นกำลังเปิดหน้าจออื่น)
     };
     tryOpen(0);
   } catch {
     if (vc) { try { vc.close(); } catch {} }
-    openFriskBox(s, t); // เกมไม่มี VirtualContainer → กล่องเอนทิตี
+    openFriskBox(s, t, steal); // เกมไม่มี VirtualContainer → กล่องเอนทิตี
   }
 }
-function openFriskBox(s, t) {
-  if (!["box", "auto", "vc"].includes(CFG.FRISK_MODE) || !CFG.FRISK_CONFISCATE) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
+function openFriskBox(s, t, steal = false) {
+  if (!steal && (!["box", "auto", "vc"].includes(CFG.FRISK_MODE) || !CFG.FRISK_CONFISCATE)) return openFrisk(s, t, 0); // ดูอย่างเดียว = ใช้หน้าต่างรายการ (กล่องจริงกันการหยิบไม่ได้)
   endBox(s.id);
   try {
     const d = s.getViewDirection(), h = s.getHeadLocation();
     const pos = { x: h.x + d.x * 1.3, y: Math.max(s.location.y, h.y - 0.9 + d.y * 0.5), z: h.z + d.z * 1.3 };
     const e = s.dimension.spawnEntity(boxType(), pos);
-    try { e.nameTag = `ค้นตัว ${t.name}`; } catch {}
+    try { e.nameTag = steal ? `§c§lขโมย §r§f${t.name}` : `ค้นตัว ${t.name}`; } catch {}
     const map = boxMap();
     const c = e.getComponent("minecraft:inventory").container;
     const snap = [];
@@ -1451,12 +1462,16 @@ function openFriskBox(s, t) {
       snap.push(sigOf(it));
       if (it) c.setItem(i, it);
     }
-    boxes.set(s.id, { entity: e, targetId: t.id, snap, map, born: system.currentTick, opened: false });
+    boxes.set(s.id, { entity: e, targetId: t.id, snap, map, born: system.currentTick, opened: false, steal });
     run(s, "playsound random.chestopen @a ~ ~ ~ 0.8 1.1");
-    try { s.sendMessage(`§eค้นตัว ${t.name} เสร็จแล้ว — §a[คลิกขวาที่กล่องตรงหน้า] §eเพื่อเปิดดูของ (ถ้าเปิดไม่ได้ ให้ย่อตัวแล้วคลิกกล่อง)`); } catch {}
-    actionbar(s, "§a[คลิกขวาที่กล่องตรงหน้า] เพื่อเปิดดูของ");
+    if (steal) { actionbar(s, "§c[คลิกขวาที่กล่องตรงหน้า] เพื่อขโมย — มีเวลาจำกัด!"); }
+    else {
+      try { s.sendMessage(`§eค้นตัว ${t.name} เสร็จแล้ว — §a[คลิกขวาที่กล่องตรงหน้า] §eเพื่อเปิดดูของ (ถ้าเปิดไม่ได้ ให้ย่อตัวแล้วคลิกกล่อง)`); } catch {}
+      actionbar(s, "§a[คลิกขวาที่กล่องตรงหน้า] เพื่อเปิดดูของ");
+    }
   } catch {
-    openFrisk(s, t, 0); // เกมไม่รู้จักเอนทิตีกล่อง → ใช้หน้าต่างรายการเดิม
+    if (steal) { startView(s, t, true); const th = thefts.get(s.id); if (th) th.ui = "chest"; openFriskChest(s, t, 0, true); }
+    else openFrisk(s, t, 0); // เกมไม่รู้จักเอนทิตีกล่อง → ใช้หน้าต่างรายการเดิม
   }
 }
 function tickBoxes() {
@@ -1464,7 +1479,7 @@ function tickBoxes() {
   for (const [sid, b] of [...boxes]) {
     const s = getPlayer(sid), t = getPlayer(b.targetId);
     const alive = boxAlive(b, now);
-    if (b.vc && t && s && alive && now - b.born > 10 && t.isSneaking) { // ผู้ถูกค้นย่อตัว = ปิดหน้าต่างผู้ค้นให้เลย
+    if (b.vc && !b.steal && t && s && alive && now - b.born > 10 && t.isSneaking) { // ผู้ถูกค้นย่อตัว = ปิดหน้าต่างผู้ค้นให้เลย
       try { s.sendMessage(`§cการค้นตัว ${t.name} ถูกยกเลิก: ผู้ถูกค้นยกเลิก (ย่อตัว)`); } catch {}
       actionbar(t, "§aคุณยกเลิกการค้นตัวแล้ว");
       endBox(sid); continue;
@@ -1498,7 +1513,8 @@ function tickBoxes() {
         if (boxIt && (!snapSig || boxIt.typeId !== typeId)) { c.setItem(i, undefined); giveKey(s, boxIt); } // ของที่ผู้ค้นวางลงกล่อง = คืนให้
         if (removed > 0 && cur && cur.typeId === typeId) {
           if (cur.amount > removed) { cur.amount -= removed; refSet(t, ref, cur); } else refSet(t, ref, undefined);
-          try { t.sendMessage(`§c${s.name} ยึด ${itemLabel({ typeId })} x${removed} ของคุณ`); } catch {}
+          if (b.steal) { const th = thefts.get(sid); if (th) th.stolen += removed; } // ขโมยเงียบๆ ไม่แจ้งเหยื่อจนกว่าจะจบ
+          else { try { t.sendMessage(`§c${s.name} ยึด ${itemLabel({ typeId })} x${removed} ของคุณ`); } catch {} }
         }
         b.snap[i] = sigOf(c.getItem(i));
       } else {
@@ -1528,7 +1544,7 @@ function slotTake(t, ref, n) {
 // ===== สถานะ "กำลังเปิดหน้าต่างค้นตัว" (ผู้ถูกค้นย่อตัวระหว่างที่หน้าต่างเปิดอยู่ = ยกเลิก) =====
 /** searcherId -> { targetId, born, cancelled } */
 const views = new Map();
-function startView(s, t) { views.set(s.id, { targetId: t.id, born: system.currentTick, cancelled: false }); }
+function startView(s, t, steal = false) { views.set(s.id, { targetId: t.id, born: system.currentTick, cancelled: false, steal }); }
 function endView(sid) { views.delete(sid); }
 function viewCancelled(p) { const v = views.get(p.id); return !v || v.cancelled; }
 function tickViews() {
@@ -1538,6 +1554,7 @@ function tickViews() {
     const s = getPlayer(sid), t = getPlayer(v.targetId);
     if (!s || !t) { views.delete(sid); continue; }
     let why;
+    if (v.steal) continue; // การขโมยจัดการโดย tickThefts
     if (now - v.born > 5 && t.isSneaking) why = "ผู้ถูกค้นยกเลิก (ย่อตัว)";
     else if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 3) why = "ห่างกันเกินไป";
     if (why) {
@@ -1553,12 +1570,12 @@ function reopenFrisk(p, t) {
   if (CFG.FRISK_MODE === "chest") openFriskChest(p, t, 0);
   else openFrisk(p, t, 0);
 }
-function openFriskChest(p, t, tries) {
+function openFriskChest(p, t, tries, steal = false) {
   if (!getPlayer(t.id)) return endView(p.id);
   if (viewCancelled(p)) return;
   const map = boxMap().slice(0, 45);
   const items = map.map((r) => (r ? refGet(t, r) : undefined));
-  const form = new ActionFormData().title(`${CHEST_MARK}ค้นตัว ${t.name}`).body(" ");
+  const form = new ActionFormData().title(`${CHEST_MARK}${steal ? "§c§lขโมย §r" : "ค้นตัว "}${t.name}`).body(" ");
   const addBtn = (it) => {
     if (!it) { form.button("  "); return; }
     const cnt = it.amount > 1 ? String(Math.min(it.amount, 99)).padStart(2, " ") : "  ";
@@ -1568,16 +1585,24 @@ function openFriskChest(p, t, tries) {
   items.forEach(addBtn);   // ปุ่ม 0-44 = ของเป้าหมาย (กดเพื่อยึด)
   form.show(p).then((res) => {
     if (res.canceled) {
-      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFriskChest(p, t, tries + 1), 10);
+      if (res.cancelationReason === FormCancelationReason.UserBusy && tries < 30) system.runTimeout(() => openFriskChest(p, t, tries + 1, steal), 10);
+      else if (steal) { endView(p.id); finishSteal(p.id, "closed"); } // ปิดหน้าต่างเอง = ขโมยเรียบร้อย
       else endView(p.id);
       return;
     }
     if (viewCancelled(p)) { endView(p.id); return; } // ถูกยกเลิกระหว่างเปิดหน้าต่าง: ไม่ทำอะไร ไม่เปิดซ้ำ
+    if (steal && !thefts.has(p.id)) { endView(p.id); return; } // หมดเวลา/จบแล้ว
     const i = res.selection;
-    const again = () => system.run(() => openFriskChest(p, t, 0));
-    if (i === undefined || !CFG.FRISK_CONFISCATE || !getPlayer(t.id) || p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE + 2) return again();
+    const again = () => system.run(() => openFriskChest(p, t, 0, steal));
+    if (i === undefined || (!steal && !CFG.FRISK_CONFISCATE) || !getPlayer(t.id) || p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE + 2) return again();
     const it = i < 45 ? items[i] : undefined;
     if (!it) return again(); // กดช่องว่าง = เปิดหน้าต่างเดิมกลับมาทันที
+    if (steal) { // ขโมยทันที ไม่ถามยืนยัน ไม่ถามจำนวน (เอาทั้งกอง) ไม่แจ้งเหยื่อจนกว่าจะจบ
+      const taken = slotTake(t, map[i], undefined);
+      const th = thefts.get(p.id);
+      if (taken) { giveKey(p, taken); if (th) th.stolen += taken.amount; run(p, "playsound random.pop @s ~ ~ ~ 0.5 1.3"); }
+      return again();
+    }
     const doTake = (n) => {
       if (viewCancelled(p)) return endView(p.id);
       const taken = slotTake(t, map[i], n);
@@ -1618,13 +1643,105 @@ safeSub(world.afterEvents, "virtualContainerClose", (e) => {
 safeSub(world.beforeEvents, "playerInteractWithEntity", (e) => {
   const p = e.player, item = e.itemStack, target = e.target;
   if (!p || !target) return;
-  if (isGlove(item) || isTool(item) || isChain(item)) system.run(() => handleClick(p, item, target));
+  if (isGlove(item) || isStealGlove(item) || isTool(item) || isChain(item)) system.run(() => handleClick(p, item, target));
 });
 safeSub(world.beforeEvents, "itemUse", (e) => {
   const p = e.source, item = e.itemStack;
   if (!p || p.typeId !== "minecraft:player") return;
-  if (isGlove(item)) system.run(() => handleClick(p, item));
+  if (isGlove(item) || isStealGlove(item)) system.run(() => handleClick(p, item));
 });
+
+// ===================== ถุงมือขโมย (ขโมยของจากผู้เล่นภายใน 5 วินาที) =====================
+// คลิกขวาที่ผู้เล่นด้วยถุงมือขโมย → เปิดหน้าต่างกล่องของเขาทันที (ไม่มีรอ) มีเวลา 5 วิ หยิบของได้ทันทีไม่มีหน้าต่างถามยืนยัน
+// หมดเวลา/ปิดหน้าต่างเอง = ขโมยเสร็จ: ปิดหน้าต่าง, จอเราขึ้นว่าขโมยได้กี่ชิ้น, อีกฝ่ายถูกแจ้งว่าถูกขโมย, เสียงไซเรนตำรวจ, คูลดาวน์ 30 วิ
+// ถ้าเหยื่อรู้ตัว: ย่อ + เงยหน้า + กระโดด พร้อมกัน → ปิดหน้าต่างขโมยทันที ขโมยไม่ได้ และคนขโมยโดนช็อต 7 วิ
+/** thiefId -> { targetId, born, stolen, done, ui } */
+const thefts = new Map();
+const stealCd = new Map(); // thiefId -> tick ที่ใช้ได้อีกครั้ง
+const isStealGlove = (item) => !!item && item.typeId === STEAL_ID;
+const stealCdLeft = (p) => Math.max(0, (stealCd.get(p.id) ?? 0) - system.currentTick);
+
+function startSteal(p, t) {
+  if (isLocked(p.id)) return actionbar(p, "§cคุณขโมยไม่ได้ในตอนนี้");
+  if (!t || t.id === p.id) return;
+  if (thefts.has(p.id) || boxes.has(p.id) || views.has(p.id) || isSearching(p.id)) return;
+  const left = stealCdLeft(p);
+  if (left > 0) { run(p, "playsound random.click @s ~ ~ ~ 0.6 0.5"); return actionbar(p, `§cถุงมือขโมยยังใช้ไม่ได้ อีก ${Math.ceil(left / 20)} วิ`); }
+  if (p.dimension.id !== t.dimension.id || dist(p.location, t.location) > CFG.ACTION_RANGE) {
+    return actionbar(p, `§cเข้าใกล้ ${t.name} อีกหน่อย (ภายใน ${CFG.ACTION_RANGE} บล็อก)`);
+  }
+  const th = { targetId: t.id, born: system.currentTick, stolen: 0, done: false, ui: "box" };
+  thefts.set(p.id, th);
+  run(p, "playsound random.pop @s ~ ~ ~ 0.5 0.6"); // เงียบ ไม่ให้เหยื่อได้ยิน
+  const vcOk = (CFG.FRISK_MODE === "vc" || CFG.FRISK_MODE === "auto") && vcAvailable();
+  if (vcOk) { th.ui = "vc"; openFriskVC(p, t, true); }
+  else if (CFG.FRISK_MODE === "chest" || CFG.FRISK_MODE === "form") { th.ui = "chest"; startView(p, t, true); openFriskChest(p, t, 0, true); }
+  else { th.ui = "box"; openFriskBox(p, t, true); }
+  // เปิดหน้าต่างไม่สำเร็จเลย (ไม่มีเซสชันเกิดขึ้น) = ยกเลิก ไม่เสียคูลดาวน์
+  if (th.ui !== "chest" && !boxes.has(p.id)) thefts.delete(p.id);
+}
+
+// เสียงไซเรนตำรวจ (สลับสูง-ต่ำ) ดังรอบตัวคนขโมย
+function playSiren(p) {
+  for (let i = 0; i < 10; i++) {
+    system.runTimeout(() => {
+      const q = getPlayer(p.id);
+      if (q) run(q, `playsound note.pling @a ~ ~ ~ 4 ${i % 2 === 0 ? "1.5" : "0.9"}`);
+    }, i * 7);
+  }
+}
+
+function finishSteal(thiefId, reason) {
+  const th = thefts.get(thiefId);
+  if (!th || th.done) return;
+  th.done = true;
+  thefts.delete(thiefId);
+  stealCd.set(thiefId, system.currentTick + CFG.STEAL_COOLDOWN * 20);
+  // ปิดหน้าต่างของคนขโมย
+  if (boxes.has(thiefId)) endBox(thiefId);
+  const v = views.get(thiefId);
+  if (v) { v.cancelled = true; }
+  const s = getPlayer(thiefId), t = getPlayer(th.targetId);
+  if (reason === "caught") {
+    if (s) {
+      zapHit(t, s, { stun: CFG.STEAL_STUN, color: "§c", label: "ถูกจับได้" }, true);
+      say(s, "§c✋ ถูกจับได้! ขโมยไม่สำเร็จ");
+    }
+    if (t) say(t, `§a✔ คุณจับได้ว่า ${s ? s.name : "ใครบางคน"} กำลังขโมย — ช็อตแล้ว ${CFG.STEAL_STUN} วิ`);
+    return;
+  }
+  if (s) {
+    try { s.onScreenDisplay.setTitle(`§aขโมยได้ ${th.stolen} ชิ้น`, { subtitle: th.stolen > 0 ? "§7ตำรวจกำลังมา!" : "§7ไม่ได้อะไรเลย", fadeInDuration: 3, stayDuration: 50, fadeOutDuration: 10 }); } catch {}
+    try { s.sendMessage(`§a[ขโมย] ขโมยจาก ${t ? t.name : "เป้าหมาย"} ได้ ${th.stolen} ชิ้น`); } catch {}
+    if (th.stolen > 0) playSiren(s);
+  }
+  if (t) {
+    try { t.onScreenDisplay.setTitle("§c§lคุณถูกขโมย!", { subtitle: `§f${s ? s.name : "ใครบางคน"} §7ขโมยของคุณ ${th.stolen} ชิ้น`, fadeInDuration: 3, stayDuration: 60, fadeOutDuration: 10 }); } catch {}
+    try { t.sendMessage(`§c[ถูกขโมย] ${s ? s.name : "ใครบางคน"} ขโมยของคุณ ${th.stolen} ชิ้น${reason === "timeout" ? " (หมดเวลา)" : ""}`); } catch {}
+    run(t, "playsound note.bass @s ~ ~ ~ 1 0.5");
+  }
+}
+
+function tickThefts() {
+  const now = system.currentTick;
+  for (const [sid, th] of [...thefts]) {
+    const s = getPlayer(sid), t = getPlayer(th.targetId);
+    if (!s || !t) { finishSteal(sid, "left"); continue; }
+    // เหยื่อรู้ตัว: ย่อ + เงยหน้า + กระโดด พร้อมกัน
+    let pitch = 0;
+    try { pitch = t.getRotation().x; } catch {}
+    if (t.isSneaking && t.isJumping && pitch < -45) { finishSteal(sid, "caught"); continue; }
+    const age = now - th.born;
+    if (age >= CFG.STEAL_SECONDS * 20) { finishSteal(sid, "timeout"); continue; }
+    if (age > 12) { // คนขโมยปิดหน้าต่างเอง = ขโมยเรียบร้อย
+      const open = th.ui === "chest" ? views.has(sid) && !views.get(sid).cancelled : boxes.has(sid);
+      if (!open) { finishSteal(sid, "closed"); continue; }
+    }
+    if (s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.ACTION_RANGE + 4) { finishSteal(sid, "far"); continue; }
+    if (now % 2 === 0) actionbar(s, `§c⏱ ${Math.ceil((CFG.STEAL_SECONDS * 20 - age) / 20)} วิ §7| §fขโมยแล้ว §a${th.stolen} §fชิ้น`);
+    if (age % 20 === 0 && age > 0) run(s, "playsound note.hat @s ~ ~ ~ 0.6 1.6");
+  }
+}
 
 // ===================== กระบองไฟฟ้า (ตี = ช็อต 7 วิ, คูลดาวน์ 12 วิ) =====================
 function batonHit(a, t, item) {
@@ -1762,14 +1879,14 @@ safeSub(world.beforeEvents, "itemUseOn", (e) => {
   const cap = captives.has(p.id);
   if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item) || isGlove(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item) || isGlove(item) || isStealGlove(item)) system.run(() => handleClick(p, item));
 });
 safeSub(world.beforeEvents, "playerInteractWithBlock", (e) => {
   const p = e.player;
   const cap = captives.has(p.id);
   if (isLocked(p.id)) e.cancel = true;
   const item = e.itemStack;
-  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item) || isGlove(item)) system.run(() => handleClick(p, item));
+  if (cap || workerOf.has(p.id) || isTool(item) || isTaser(item) || isChain(item) || isCanister(item) || isDecoy(item) || isGlove(item) || isStealGlove(item)) system.run(() => handleClick(p, item));
 });
 // ชั้นสุดท้าย: ถ้าบล็อกหลุดมาวางได้ ให้ลบทิ้งและคืนของ
 safeSub(world.afterEvents, "playerPlaceBlock", (e) => {
@@ -1798,6 +1915,8 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   dropWorksOf(playerId);
   stuns.delete(playerId);
   eats.delete(playerId);
+  if (thefts.has(playerId)) finishSteal(playerId, "left");
+  for (const [tid2, th2] of [...thefts]) if (th2.targetId === playerId) finishSteal(tid2, "left");
   endBox(playerId);
   endView(playerId);
   for (const [sid, v] of [...views]) if (v.targetId === playerId) views.delete(sid);
@@ -1903,6 +2022,16 @@ function tickPrompts() {
     if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id)) continue;
     const held = mainHand(p);
     if (!held) continue;
+    if (isStealGlove(held)) {
+      const tt = aimedPlayer(p);
+      if (tt && !thefts.has(p.id)) {
+        const left = stealCdLeft(p);
+        if (left > 0) actionbar(p, `§7ถุงมือขโมยยังไม่พร้อม อีก ${Math.ceil(left / 20)} วิ`);
+        else if (dist(p.location, tt.location) > CFG.ACTION_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อขโมย`);
+        else actionbar(p, `§c[คลิกขวา] ขโมยของ §f${tt.name}`);
+      }
+      continue;
+    }
     if (isGlove(held)) {
       if (isSearching(p.id)) continue;
       const tt = aimedPlayer(p);
@@ -1952,7 +2081,7 @@ function tickPrompts() {
 // แต่ละส่วนของลูปแยก try/catch ของตัวเอง: ถ้าส่วนใดพัง (เช่น API ต่างรุ่น) ส่วนอื่นยังทำงานต่อ เช่นตัวนับเวลาค้นตัว
 const TICKERS = [
   ["จับกุม", tickArrests], ["ผู้ถูกจับ", tickCaptives], ["พัง/ซ่อมกุญแจ", tickWorks], ["ปืนช็อต", tickShots], ["ระเบิดไฟฟ้า", tickCans],
-  ["โซ่", tickChains], ["กินกระป๋องหลอก", tickEats], ["ค้นตัว", tickFrisks], ["กล่องค้นตัว", tickBoxes], ["หน้าต่างค้นตัว", tickViews], ["ช็อต", tickStuns],
+  ["โซ่", tickChains], ["กินกระป๋องหลอก", tickEats], ["ค้นตัว", tickFrisks], ["ขโมย", tickThefts], ["กล่องค้นตัว", tickBoxes], ["หน้าต่างค้นตัว", tickViews], ["ช็อต", tickStuns],
 ];
 system.runInterval(() => {
   for (const [name, fn] of TICKERS) {

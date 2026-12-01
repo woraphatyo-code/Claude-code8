@@ -103,6 +103,9 @@
     },
     "cuff_icon_unknown": {
       "textures": "textures/items/cuff_icon_unknown"
+    },
+    "cuff_steal_gloves": {
+      "textures": "textures/items/steal_gloves"
     }
   }
 }

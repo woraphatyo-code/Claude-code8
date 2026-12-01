@@ -72,7 +72,7 @@
             1
           ],
           "shadow": true,
-          "font_scale_factor": 0.75,
+          "font_scale_factor": 1.05,
           "bindings": [
             {
               "binding_name": "#form_button_text",
