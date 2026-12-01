@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v61";
+const VERSION = "v62";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -27,6 +27,7 @@ const CFG = {
   STEAL_WAIT: 5,         // ถุงมือขโมย: ต้องย่อรอก่อนเริ่มขโมย (วินาที)
   STEAL_RANGE: 2,        // ถุงมือขโมย: เหยื่อเดินห่างเกินนี้ = ปิดหน้าต่าง + เสียงเตือนทันที
   PURSUIT_RADIUS: 15,    // หลังขโมยเสร็จ: วงรัศมีรอบเหยื่อ (บล็อก) โจรออกนอกวง = เริ่มนับถอยหลัง
+  PURSUIT_HEIGHT: 10,    // ความสูงของวง (บล็อกเหนือ/ใต้ตัวเหยื่อ) กันโจรปีนบันได/หอสูงแล้วยังอยู่ในวง
   PURSUIT_OUT_SECONDS: 20, // โจรอยู่นอกวงครบเท่านี้ = เหยื่อเสียของถาวร
   PURSUIT_MAX_SECONDS: 180, // เวลาไล่ล่าสูงสุด (กันค้าง) หมด = เหยื่อเสียของถาวร
   PURSUIT_FREEZE_VICTIM: 0.5, // เหยื่อขยับไม่ได้ทันทีหลังถูกขโมยเสร็จ (วินาที)
@@ -1752,8 +1753,8 @@ function startPursuit(s, t, th) {
   pursuits.set(s.id, { thiefId: s.id, victimId: t.id, items: th.items, born: system.currentTick, outStart: undefined, rec: undefined, gs: 0, gv: 0 });
   freezeQuiet(t, CFG.PURSUIT_FREEZE_VICTIM, "§cคุณถูกขโมย! ขยับไม่ได้");
   // คำแนะนำ (บอกหลังขโมยเสร็จเท่านั้น ไม่บอกตอนกำลังขโมย)
-  chat(t, `§e[คำแนะนำ] คุณถูกขโมยไป ${th.stolen} ชิ้น:\n§7• ตี ${s.name} = เขาขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ\n§7• คลิกขวาที่ตัวโจรแล้วอยู่ใกล้ ${CFG.RECOVER_SECONDS} วิ = ได้ของคืนครบ\n§7• ถ้าโจรอยู่นอกวงสีเขียว (${CFG.PURSUIT_RADIUS} บล็อก) ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของหายถาวร\n§7• ${GESTURE_TXT} = ยอมแพ้ (ยอมเสียของ)`);
-  chat(s, `§c[คำแนะนำ] ระวังโดนจับ:\n§7• ถ้า ${t.name} ตีคุณ = คุณขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ และถ้าเขาคลิกขวาที่ตัวคุณครบ ${CFG.RECOVER_SECONDS} วิ = ของถูกยึดคืน\n§7• หนีออกนอกวงสีแดง (${CFG.PURSUIT_RADIUS} บล็อก) ให้ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของเป็นของคุณถาวร (กลับเข้าวง = นับใหม่)\n§7• ${GESTURE_TXT} = ยอมแพ้ (คืนของ)`);
+  chat(t, `§e[คำแนะนำ] คุณถูกขโมยไป ${th.stolen} ชิ้น:\n§7• ตี ${s.name} = เขาขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ\n§7• คลิกขวาที่ตัวโจรแล้วอยู่ใกล้ ${CFG.RECOVER_SECONDS} วิ = ได้ของคืนครบ\n§7• ถ้าโจรอยู่นอกวงสีเขียว (${CFG.PURSUIT_RADIUS} บล็อก สูง ${CFG.PURSUIT_HEIGHT}) ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของหายถาวร\n§7• ${GESTURE_TXT} = ยอมแพ้ (ยอมเสียของ)`);
+  chat(s, `§c[คำแนะนำ] ระวังโดนจับ:\n§7• ถ้า ${t.name} ตีคุณ = คุณขยับไม่ได้ ${CFG.PURSUIT_FREEZE_THIEF} วิ และถ้าเขาคลิกขวาที่ตัวคุณครบ ${CFG.RECOVER_SECONDS} วิ = ของถูกยึดคืน\n§7• หนีออกนอกวง (${CFG.PURSUIT_RADIUS} บล็อก สูง ${CFG.PURSUIT_HEIGHT} บล็อก) ให้ครบ ${CFG.PURSUIT_OUT_SECONDS} วิ = ของเป็นของคุณถาวร (กลับเข้าวง = นับใหม่)\n§7• ${GESTURE_TXT} = ยอมแพ้ (คืนของ)`);
   ringUpdate(s, "cuff:ring_red", true);
   ringUpdate(t, "cuff:ring_green", true);
 }
@@ -1814,6 +1815,15 @@ function dropPursuit(sid) {
   endRing(sid);
   if (pu) endRing(pu.victimId);
 }
+// เอฟเฟกต์อนุภาคสีแดงตามขอบวงของเหยื่อ ให้เฉพาะโจรเห็น (เส้นจริงเอนทิตีทุกคนเห็นเหมือนกันเปลี่ยนสีตามคนไม่ได้)
+function drawRing(viewer, center) {
+  const R = CFG.PURSUIT_RADIUS, N = 72, y = viewer.location.y + 0.2;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, x = center.x + Math.cos(a) * R, z = center.z + Math.sin(a) * R;
+    if (Math.abs(x - viewer.location.x) > 24 || Math.abs(z - viewer.location.z) > 24) continue;
+    try { (viewer.spawnParticle ? viewer : viewer.dimension).spawnParticle("minecraft:redstone_ore_dust_particle", { x, y, z }); } catch {}
+  }
+}
 const gestureUp = (p) => { let pitch = 0; try { pitch = p.getRotation().x; } catch {} return p.isSneaking && p.isJumping && pitch < -45; };
 function tickPursuits() {
   const now = system.currentTick;
@@ -1831,7 +1841,10 @@ function tickPursuits() {
       if (pu.gs >= 6) { endPursuit(sid, "thief_surrender"); continue; }
       if (pu.gv >= 6) { endPursuit(sid, "victim_surrender"); continue; }
     }
-    const out = dd > CFG.PURSUIT_RADIUS;
+    // วงเป็นทรงกระบอก: ออกเมื่อห่างแนวราบเกินรัศมี หรือสูง/ต่ำกว่าเหยื่อเกินความสูงที่กำหนด (ปีนบันไดก็หลุดวง)
+    const horiz = same ? Math.hypot(s.location.x - t.location.x, s.location.z - t.location.z) : 999;
+    const dy = same ? Math.abs(s.location.y - t.location.y) : 999;
+    const out = horiz > CFG.PURSUIT_RADIUS || dy > CFG.PURSUIT_HEIGHT;
     // นับถอยหลังตอนโจรอยู่นอกวง (กลับเข้าวง = หยุดและรีเซ็ต)
     if (out && pu.outStart === undefined) {
       pu.outStart = now;
@@ -1861,12 +1874,13 @@ function tickPursuits() {
         actionbar(s, `§cออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§c")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
         actionbar(t, `§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
       } else {
-        const rem = Math.max(0, CFG.PURSUIT_RADIUS - dd).toFixed(1);
+        const rem = Math.max(0, Math.min(CFG.PURSUIT_RADIUS - horiz, CFG.PURSUIT_HEIGHT - dy)).toFixed(1);
         actionbar(s, `§cระวังโดนจับ${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
         actionbar(t, `§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
       }
     }
     if (now % 2 === 0) { ringUpdate(s, "cuff:ring_red"); ringUpdate(t, "cuff:ring_green"); }
+    if (now % 10 === 0) drawRing(s, t.location);
   }
 }
 // เหยื่อตีโจร → โจรขยับไม่ได้ 2 วิ
