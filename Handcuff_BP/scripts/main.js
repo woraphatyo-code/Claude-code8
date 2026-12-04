@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v81";
+const VERSION = "v82";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -804,7 +804,7 @@ function tickStuns() {
     const t = getPlayer(id);
     if (!t) { stuns.delete(id); continue; }
     if (now >= st.until) { endStun(id, !!(st.def && st.def.quiet)); continue; }
-    if (st.def && st.def.quiet) { if (now % 2 === 0) actionbar(t, `${st.def.text} §f${((st.until - now) / 20).toFixed(1)}s`); continue; }
+    if (st.def && st.def.quiet) { if (now % 2 === 0 && !inPursuit(id)) actionbar(t, `${st.def.text} §f${((st.until - now) / 20).toFixed(1)}s`); continue; }
     const shooter = st.shooterId ? getPlayer(st.shooterId) : undefined;
     const chest = { x: t.location.x, y: t.location.y + 1.0, z: t.location.z };
     if (shooter && shooter.dimension.id === t.dimension.id) {
@@ -830,8 +830,16 @@ function tickStuns() {
     if (now % 8 === 0) run(t, `playsound random.fizz @a ~ ~ ~ 0.5 ${(1.4 + Math.random() * 0.8).toFixed(2)}`);
     if (now % 6 === 0) run(t, "camerashake add @s 0.15 0.15 positional");
     if (now >= st.nextAnim) { animStun(t); st.nextAnim = now + 16; }
-    if (now % 2 === 0) actionbar(t, `§e⚡ ช็อตไฟฟ้า... ขยับไม่ได้ §f${Math.ceil((st.until - now) / 20)}s`);
+    if (now % 2 === 0 && !inPursuit(id)) actionbar(t, `§e⚡ ช็อตไฟฟ้า... ขยับไม่ได้ §f${Math.ceil((st.until - now) / 20)}s`);
   }
+}
+// ข้อความสถานะช็อตที่เติมหน้าหลอด/ข้อความไล่ล่า (ระหว่างไล่ล่าข้อความไล่ล่าต้องแสดงต่อแม้ถูกช็อต)
+function stunPrefix(id) {
+  const st = stuns.get(id);
+  if (!st) return "";
+  const sec = Math.max(0, Math.ceil((st.until - system.currentTick) / 20));
+  const label = st.def && st.def.quiet ? st.def.text : "§e⚡ ช็อตไฟฟ้า";
+  return `${label} §f${sec}s §8| `;
 }
 
 // ===== เก็บกวาดของเก่า: ระบบกุญแจมือที่ข้อมือถูกลบออกแล้ว (v35) — ลบไอเท็มซ่อนที่อาจค้างจาก v34 เท่านั้น =====
@@ -2235,19 +2243,20 @@ function tickPursuits() {
       else if (el >= total + 6) { endPursuit(sid, "recovered"); continue; } // หลอดเต็มค้างไว้ครู่หนึ่งก่อนจบ ให้เห็นว่าเต็มจริง
       else {
         const e = Math.min(el, total);
-        actionbar(t, `§aกำลังเอาของคืน ${bar(e, total, "§a")} §f${Math.round((e / total) * 100)}%${dTxt}`);
-        actionbar(s, `§cกำลังถูกยึดของคืน ${bar(e, total, "§c")} §f${Math.round((e / total) * 100)}%${dTxt}`);
+        actionbar(t, `${stunPrefix(t.id)}§aกำลังเอาของคืน ${bar(e, total, "§a")} §f${Math.round((e / total) * 100)}%${dTxt}`);
+        actionbar(s, `${stunPrefix(s.id)}§cกำลังถูกยึดของคืน ${bar(e, total, "§c")} §f${Math.round((e / total) * 100)}%${dTxt}`);
       }
     }
     // หลอด/ข้อความสถานะ
-    if (now % 2 === 0 && pu.rec === undefined && !stuns.has(s.id) && !stuns.has(t.id)) {
+    if (now % 2 === 0 && pu.rec === undefined) {
+      const ps = stunPrefix(s.id), pt = stunPrefix(t.id);
       if (outLeft !== undefined) {
-        actionbar(s, `§cออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§c")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
-        actionbar(t, `§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}${hitTxt}`);
+        actionbar(s, `${ps}§cออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§c")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
+        actionbar(t, `${pt}§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}${hitTxt}`);
       } else {
         const rem = Math.max(0, Math.min(CFG.PURSUIT_RADIUS - horiz, CFG.PURSUIT_HEIGHT - dy)).toFixed(1);
-        actionbar(s, `§cระวังโดนจับ${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
-        actionbar(t, `§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง${hitTxt}`);
+        actionbar(s, `${ps}§cระวังโดนจับ${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
+        actionbar(t, `${pt}§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง${hitTxt}`);
       }
     }
     if (CFG.RING_MODE === "entity") { if (now % 2 === 0) { ringUpdate(s, "cuff:ring_red"); ringUpdate(t, "cuff:ring_green"); } }
