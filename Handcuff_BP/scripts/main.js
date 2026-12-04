@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v82";
+const VERSION = "v83";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -2243,20 +2243,20 @@ function tickPursuits() {
       else if (el >= total + 6) { endPursuit(sid, "recovered"); continue; } // หลอดเต็มค้างไว้ครู่หนึ่งก่อนจบ ให้เห็นว่าเต็มจริง
       else {
         const e = Math.min(el, total);
-        actionbar(t, `${stunPrefix(t.id)}§aกำลังเอาของคืน ${bar(e, total, "§a")} §f${Math.round((e / total) * 100)}%${dTxt}`);
-        actionbar(s, `${stunPrefix(s.id)}§cกำลังถูกยึดของคืน ${bar(e, total, "§c")} §f${Math.round((e / total) * 100)}%${dTxt}`);
+        actionbar(t, `${stunPrefix(t.id)}§aกำลังเอาของคืน ${bar(e, total, "§a")} §f${Math.round((e / total) * 100)}%${dTxt}${whTxt(t)}`);
+        actionbar(s, `${stunPrefix(s.id)}§cกำลังถูกยึดของคืน ${bar(e, total, "§c")} §f${Math.round((e / total) * 100)}%${dTxt}${whTxt(s)}`);
       }
     }
     // หลอด/ข้อความสถานะ
     if (now % 2 === 0 && pu.rec === undefined) {
       const ps = stunPrefix(s.id), pt = stunPrefix(t.id);
       if (outLeft !== undefined) {
-        actionbar(s, `${ps}§cออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§c")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}`);
-        actionbar(t, `${pt}§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}${hitTxt}`);
+        actionbar(s, `${ps}§cออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§c")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}${whTxt(s)}`);
+        actionbar(t, `${pt}§6โจรออกนอกวง! ${bar(outLeft, CFG.PURSUIT_OUT_SECONDS * 20, "§6")} §f${Math.ceil(outLeft / 20)} วิ${dTxt}${hitTxt}${whTxt(t)}`);
       } else {
         const rem = Math.max(0, Math.min(CFG.PURSUIT_RADIUS - horiz, CFG.PURSUIT_HEIGHT - dy)).toFixed(1);
-        actionbar(s, `${ps}§cระวังโดนจับ${dTxt} §7| อีก §f${rem} §7บล็อกออกวง`);
-        actionbar(t, `${pt}§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง${hitTxt}`);
+        actionbar(s, `${ps}§cระวังโดนจับ${dTxt} §7| อีก §f${rem} §7บล็อกออกวง${whTxt(s)}`);
+        actionbar(t, `${pt}§aโจรอยู่ในวง${dTxt} §7| อีก §f${rem} §7บล็อกออกวง${hitTxt}${whTxt(t)}`);
       }
     }
     if (CFG.RING_MODE === "entity") { if (now % 2 === 0) { ringUpdate(s, "cuff:ring_red"); ringUpdate(t, "cuff:ring_green"); } }
@@ -2589,6 +2589,26 @@ function tickCaptives() {
   }
 }
 
+// ข้อความอาวุธช็อตที่แสดงเหนือหลอดเวล (ปืนช็อต/กระบอง/ระเบิดไฟฟ้า): ชาร์จ/พร้อมยิง/ความทน
+function weaponHud(p) {
+  const held = mainHand(p);
+  if (!held) return "";
+  if (isTaser(held)) {
+    const d = TASERS[held.typeId];
+    const left = cooldownLeft(p, held.typeId);
+    let dur = "";
+    try { const c = held.getComponent("minecraft:durability"); dur = ` §8| §7ทนเหลือ ${c.maxDurability - c.damage}`; } catch {}
+    return `${d.color}⚡ ${d.label} §7ช็อต ${d.stun}วิ §8| ${left > 0 ? `§cชาร์จ ${Math.ceil(left / 20)}วิ` : "§a[คลิกขวา] ยิง"}${dur}`;
+  }
+  if (held.typeId === BATON_ID || held.typeId === CANISTER_ID) {
+    const isB = held.typeId === BATON_ID;
+    const d = isB ? BATON_DEF : CANISTER_DEF;
+    const left = cooldownLeft(p, held.typeId);
+    return `${d.color}⚡ ${d.label} §7ช็อต ${d.stun}วิ §8| ${left > 0 ? `§cชาร์จ ${Math.ceil(left / 20)}วิ` : isB ? "§a[ตี] ช็อต" : "§a[คลิกขวา] ปา"}`;
+  }
+  return "";
+}
+const whTxt = (p) => { const w = weaponHud(p); return w ? ` §8| ${w}` : ""; };
 function tickPrompts() {
   for (const p of world.getAllPlayers()) {
     if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || shackled.has(p.id) || stuns.has(p.id) || inPursuit(p.id)) continue;
@@ -2620,26 +2640,12 @@ function tickPrompts() {
       }
       continue;
     }
-    if (isTaser(held)) {
-      const d = TASERS[held.typeId];
-      const left = cooldownLeft(p, held.typeId);
-      let dur = "";
-      try { const c = held.getComponent("minecraft:durability"); dur = ` §8| §7ทนเหลือ ${c.maxDurability - c.damage}`; } catch {}
-      actionbar(p, `${d.color}⚡ ${d.label} §7ช็อต ${d.stun}วิ §8| ${left > 0 ? `§cชาร์จ ${Math.ceil(left / 20)}วิ` : "§a[คลิกขวา] ยิง"}${dur}`);
-      continue;
-    }
+    if (isTaser(held) || held.typeId === BATON_ID || held.typeId === CANISTER_ID) { actionbar(p, weaponHud(p)); continue; }
     if (isTool(held)) {
       const tt = aimedPlayer(p);
       if (tt && cuffRec(tt.id) && !works.has(tt.id)) {
         actionbar(p, held.typeId === PICK_ID ? `§e[กด คลิกซ้าย/ขวา] พังกุญแจมือของ §f${tt.name}` : `§e[กด คลิกซ้าย/ขวา] ซ่อมกุญแจมือของ §f${tt.name}`);
       }
-      continue;
-    }
-    if (held.typeId === BATON_ID || held.typeId === CANISTER_ID) {
-      const isB = held.typeId === BATON_ID;
-      const d = isB ? BATON_DEF : CANISTER_DEF;
-      const left = cooldownLeft(p, held.typeId);
-      actionbar(p, `${d.color}⚡ ${d.label} §7ช็อต ${d.stun}วิ §8| ${left > 0 ? `§cชาร์จ ${Math.ceil(left / 20)}วิ` : isB ? "§a[ตี] ช็อต" : "§a[คลิกขวา] ปา"}`);
       continue;
     }
     const isCuff = held.typeId === CUFF_ID, isShackle = held.typeId === SHACKLE_ID, isChainHeld = held.typeId === CHAIN_ID;
