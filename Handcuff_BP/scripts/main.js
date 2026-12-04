@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v75";
+const VERSION = "v76";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -20,7 +20,6 @@ const CFG = {
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
-  HAND_CUFF_ENTITY: false, // สำรอง: ใช้เอนทิตีกุญแจลอยตามข้อมือแทนวงที่ติดสกิน (ปกติปิด)
   FRISK_COOLDOWN: 5,     // ถุงมือค้นตัว: คูลดาวน์หลังใช้เสร็จ (วินาที)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ
@@ -62,8 +61,6 @@ const SHACKLE_ID = "cuff:shackle";           // กุญแจมือล่�
 const SHACKLE_WORN = "cuff:shackle_worn";   // ไอเท็มล็อกช่องมือซ้ายของคนที่ถูกล่ามโซ่
 const SH_PROP = "cuff:shackled";
 const SKEY_ID = "cuff:shackle_key";         // กุญแจไขกุญแจมือล่ามโซ่ (สีส้ม)
-const RING_ID = "cuff:shackle_ring";        // ไอเท็มสวมช่องรองเท้า วาดวงกุญแจติดข้อมือขวาของสกิน
-const HANDCUFF_ENT = "cuff:hand_cuff";      // เอนทิตีกุญแจมือข้างเดียวที่ข้อมือขวา
 const CANISTER_ID = "cuff:stun_canister"; // ระเบิดไฟฟ้า (คง id เดิม)
 const BATON_ID = "cuff:stun_baton";
 const DECOY_ID = "cuff:decoy_can";
@@ -239,7 +236,7 @@ system.run(() => loadShackled());
 // ลบข้อโซ่ที่ค้างอยู่ในโลก (เช่นตอนเซิร์ฟเวอร์ปิดกลางคัน)
 system.runTimeout(() => {
   for (const d of ["overworld", "nether", "the_end"]) {
-    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:search_box", "cuff:ring_red", "cuff:ring_green", "cuff:hand_cuff"]) {
+    for (const t of ["cuff:chain_link_a", "cuff:chain_link_b", "cuff:search_box", "cuff:ring_red", "cuff:ring_green"]) {
       try { for (const e of world.getDimension(d).getEntities({ type: t })) { try { e.remove(); } catch {} } } catch {}
     }
   }
@@ -1010,26 +1007,13 @@ function saveShackled() { try { world.setDynamicProperty(SH_PROP, shackled.size 
 function loadShackled() {
   try { const r = world.getDynamicProperty(SH_PROP); if (typeof r === "string") for (const [k, v] of JSON.parse(r)) { if (!v.extra) v.extra = []; if (typeof v.hp !== "number") v.hp = 100; shackled.set(k, v); } } catch {}
 }
-// ตำแหน่งข้อมือขวาของคนถูกล่าม (แขนห้อยข้างลำตัว) และจุดห่วงบนกุญแจที่โซ่ผูก
-function rightHand(c) {
+// ตำแหน่งกุญแจที่มือซ้ายของคนถูกล่าม (ไอเท็มในช่องมือซ้ายที่เห็นอยู่ในมือ) — โซ่ผูกที่จุดนี้
+function cuffTop(c) {
   const l = c.location;
   let yaw = 0; try { yaw = c.getRotation().y; } catch {}
   const r = yaw * Math.PI / 180, fx = -Math.sin(r), fz = Math.cos(r);
   const sn = !!c.isSneaking;
-  return { x: l.x - fz * 0.31 + fx * 0.04, y: l.y + (sn ? 0.62 : 0.75), z: l.z + fx * 0.31 + fz * 0.04, yaw };
-}
-const cuffTop = (c) => { const h = rightHand(c); return { x: h.x, y: h.y + 0.14, z: h.z }; };
-/** targetId -> เอนทิตีกุญแจที่ข้อมือ */
-const handCuffs = new Map();
-function removeHandCuff(id) { const e = handCuffs.get(id); if (e) { try { e.remove(); } catch {} handCuffs.delete(id); } }
-function tickHandCuff(t) {
-  const h = rightHand(t);
-  let e = handCuffs.get(t.id);
-  if (e && !entValid(e)) { e = undefined; handCuffs.delete(t.id); }
-  try {
-    if (!e) { e = t.dimension.spawnEntity(HANDCUFF_ENT, h); handCuffs.set(t.id, e); }
-    e.teleport(h, { dimension: t.dimension, rotation: { x: 0, y: h.yaw } });
-  } catch {}
+  return { x: l.x + fz * 0.34 + fx * 0.2, y: l.y + (sn ? 0.7 : 0.88), z: l.z - fx * 0.34 + fz * 0.2 };
 }
 function wornMarker() {
   const m = new ItemStack(SHACKLE_WORN, 1);
@@ -1037,22 +1021,18 @@ function wornMarker() {
   m.setLore(["§7ล็อกมือซ้ายไว้ — ถอดไม่ได้", "§7จนกว่าจะไขด้วยกุญแจ"]);
   return m;
 }
-const isRingItem = (it) => !!it && it.typeId === RING_ID;
-const isMarker = (it) => isWorn(it) || isRingItem(it);
-function ringMarker() { const m = new ItemStack(RING_ID, 1); m.nameTag = "§6กุญแจมือล่ามโซ่ (ข้อมือขวา)"; return m; }
+const isMarker = isWorn;
 function stripMarkers(t) {
   try { const inv = t.getComponent("minecraft:inventory").container; for (let i = 0; i < inv.size; i++) if (isMarker(inv.getItem(i))) inv.setItem(i, undefined); } catch {}
   try {
     const eq = t.getComponent("minecraft:equippable");
     if (isWorn(eq.getEquipment(EquipmentSlot.Offhand))) eq.setEquipment(EquipmentSlot.Offhand, undefined);
-    if (isRingItem(eq.getEquipment(EquipmentSlot.Feet))) eq.setEquipment(EquipmentSlot.Feet, undefined);
   } catch {}
 }
 function firstEmpty(inv) { for (let i = 0; i < inv.size; i++) if (!inv.getItem(i)) return i; return -1; }
-// ช่องที่ถูกล็อก: มือซ้าย (ไอเท็มล็อก) และช่องรองเท้า (ไอเท็มวงกุญแจที่ข้อมือขวา)
+// ช่องที่ถูกล็อก: มือซ้าย/ช่องโล่ (ไอเท็มกุญแจล่ามโซ่)
 const SH_SLOTS = [
   { sl: () => EquipmentSlot.Offhand, ok: isWorn, make: wornMarker, off: "off", slot: "slot" },
-  { sl: () => EquipmentSlot.Feet, ok: isRingItem, make: ringMarker, off: "feet", slot: "fslot" },
 ];
 // ย้ายของที่ไม่ใช่ไอเท็มล็อกออกจากช่องเข้ากระเป๋า แล้วใส่ไอเท็มล็อก; ทำซ้ำทุก tick กันการสลับ/ลากของ
 function enforceSlots(t, e) {
@@ -1073,7 +1053,7 @@ function enforceSlots(t, e) {
 }
 function shackleCapture(captor, target) {
   arrests.delete(captor.id);
-  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, feet: null, fslot: -1, extra: [] };
+  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, extra: [] };
   try {
     const inv = target.getComponent("minecraft:inventory").container;
     const eq = target.getComponent("minecraft:equippable");
@@ -1105,7 +1085,6 @@ function unshackle(id, releaser, dead, broken) {
   endWork(id);
   saveShackled();
   killChain(id);
-  removeHandCuff(id);
   const t = getPlayer(id);
   if (t) {
     stripMarkers(t);
@@ -1146,8 +1125,7 @@ function tickShackled() {
   let dirty = false;
   for (const [id, e] of shackled) {
     const t = getPlayer(id);
-    if (!t) { removeHandCuff(id); continue; }
-    if (CFG.HAND_CUFF_ENTITY) tickHandCuff(t);
+    if (!t) continue;
     try { if (enforceSlots(t, e)) dirty = true; } catch {}
     if (now % 4 === 0) {
       try { lastHp.set(id, t.getComponent("minecraft:health").currentValue); } catch {}
@@ -2464,7 +2442,6 @@ safeSub(world.afterEvents, "playerLeave", ({ playerId }) => {
   frisks.delete(playerId);
   for (const [tid, f] of [...frisks]) if (f.searcherId === playerId) frisks.delete(tid);
   killChain(playerId);
-  removeHandCuff(playerId);
   for (const [cid, ch] of [...chains]) if (ch.leaderId === playerId) killChain(cid);
   arrests.delete(playerId);
   for (const [cid, a] of [...arrests]) if (a.targetId === playerId) arrests.delete(cid);
