@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v77";
+const VERSION = "v78";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -61,7 +61,6 @@ const SHACKLE_ID = "cuff:shackle";           // กุญแจมือล่�
 const SHACKLE_WORN = "cuff:shackle_worn";   // ไอเท็มล็อกช่องมือซ้ายของคนที่ถูกล่ามโซ่
 const SH_PROP = "cuff:shackled";
 const SKEY_ID = "cuff:shackle_key";         // กุญแจไขกุญแจมือล่ามโซ่ (สีส้ม)
-const RING_ID = "cuff:shackle_ring";        // ไอเท็มสวมช่องรองเท้า วาดวงกุญแจติดข้อมือขวาของสกิน
 const CANISTER_ID = "cuff:stun_canister"; // ระเบิดไฟฟ้า (คง id เดิม)
 const BATON_ID = "cuff:stun_baton";
 const DECOY_ID = "cuff:decoy_can";
@@ -1023,22 +1022,18 @@ function wornMarker() {
   m.setLore(["§7ล็อกมือซ้ายไว้ — ถอดไม่ได้", "§7จนกว่าจะไขด้วยกุญแจ"]);
   return m;
 }
-const isRingItem = (it) => !!it && it.typeId === RING_ID;
-const isMarker = (it) => isWorn(it) || isRingItem(it);
-function ringMarker() { const m = new ItemStack(RING_ID, 1); m.nameTag = "§6กุญแจมือล่ามโซ่ (ข้อมือขวา)"; return m; }
+const isMarker = isWorn;
 function stripMarkers(t) {
   try { const inv = t.getComponent("minecraft:inventory").container; for (let i = 0; i < inv.size; i++) if (isMarker(inv.getItem(i))) inv.setItem(i, undefined); } catch {}
   try {
     const eq = t.getComponent("minecraft:equippable");
     if (isWorn(eq.getEquipment(EquipmentSlot.Offhand))) eq.setEquipment(EquipmentSlot.Offhand, undefined);
-    if (isRingItem(eq.getEquipment(EquipmentSlot.Feet))) eq.setEquipment(EquipmentSlot.Feet, undefined);
   } catch {}
 }
 function firstEmpty(inv) { for (let i = 0; i < inv.size; i++) if (!inv.getItem(i)) return i; return -1; }
-// ช่องที่ถูกล็อก: มือซ้าย (ไอเท็มล็อก) และช่องรองเท้า (ไอเท็มวงกุญแจที่ข้อมือขวา)
+// ช่องที่ถูกล็อก: มือซ้าย/ช่องโล่ (ไอเท็มกุญแจล่ามโซ่ — วาดเป็นวงกุญแจที่ข้อมือขวาด้วย attachable)
 const SH_SLOTS = [
   { sl: () => EquipmentSlot.Offhand, ok: isWorn, make: wornMarker, off: "off", slot: "slot" },
-  { sl: () => EquipmentSlot.Feet, ok: isRingItem, make: ringMarker, off: "feet", slot: "fslot" },
 ];
 // ย้ายของที่ไม่ใช่ไอเท็มล็อกออกจากช่องเข้ากระเป๋า แล้วใส่ไอเท็มล็อก; ทำซ้ำทุก tick กันการสลับ/ลากของ
 function enforceSlots(t, e) {
@@ -1063,7 +1058,7 @@ function enforceSlots(t, e) {
 }
 function shackleCapture(captor, target) {
   arrests.delete(captor.id);
-  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, feet: null, fslot: -1, extra: [] };
+  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, extra: [] };
   try {
     const inv = target.getComponent("minecraft:inventory").container;
     const eq = target.getComponent("minecraft:equippable");
@@ -1115,6 +1110,11 @@ function unshackle(id, releaser, dead, broken) {
             const cur = inv.getItem(e[sp.slot]);
             if (cur && cur.typeId === o.t) { eq.setEquipment(sp.sl(), cur); inv.setItem(e[sp.slot], undefined); }
           } else { const it = deserItem(o); if (it) eq.setEquipment(sp.sl(), it); }
+        }
+        if (e.feet) { // ของค้างจาก v75-v77 (เคยล็อกช่องรองเท้า): คืนรองเท้า
+          const cur = e.fslot >= 0 ? inv.getItem(e.fslot) : undefined;
+          if (cur && cur.typeId === e.feet.t && !eq.getEquipment(EquipmentSlot.Feet)) { eq.setEquipment(EquipmentSlot.Feet, cur); inv.setItem(e.fslot, undefined); }
+          else if (e.fslot < 0) { const it = deserItem(e.feet); if (it) give(it); }
         }
         for (const o of e.extra) { const it = deserItem(o); if (it) give(it); }
       } catch {}

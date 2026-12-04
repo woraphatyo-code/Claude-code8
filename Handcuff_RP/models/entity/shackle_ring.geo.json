@@ -1,7 +1,11 @@
 {
   "format_version": "1.8.0",
-  "geometry.cuff.shackle_ring:geometry.cuff.uniform1": {
+  "geometry.cuff.shackle_ring:geometry.zombie": {
     "bones": [
+      {
+        "name": "rightArm",
+        "inflate": 0.32
+      },
       {
         "name": "head",
         "reset": true
