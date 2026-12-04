@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v85";
+const VERSION = "v86";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1035,11 +1035,11 @@ function updateBodyYaw(p) {
 }
 function cuffTop(c) {
   const l = c.location;
-  const r = updateBodyYaw(c) * Math.PI / 180; // ใช้ทิศลำตัว (แขนติดลำตัว ไม่ใช่ทิศหัน)
+  const r = updateBodyYaw(c) * Math.PI / 180; // ทิศลำตัว
   const fx = -Math.sin(r), fz = Math.cos(r);
   const sn = !!c.isSneaking;
-  // แขนซ้ายห้อยข้างลำตัว: กึ่งกลางแขนห่างตัว 0.375 บล็อก, วงกุญแจอยู่ที่ข้อมือ สูงจากเท้า ~0.86
-  return { x: l.x + fz * 0.4, y: l.y + (sn ? 0.72 : 0.88), z: l.z - fx * 0.4 };
+  // กุญแจที่ถืออยู่มือซ้าย: ห่างตัวไปทางซ้าย ~0.35 และยื่นไปข้างหน้า ~0.25
+  return { x: l.x + fz * 0.35 + fx * 0.25, y: l.y + (sn ? 0.72 : 0.88), z: l.z - fx * 0.35 + fz * 0.25 };
 }
 function wornMarker() {
   const m = new ItemStack(SHACKLE_WORN, 1);
@@ -1058,27 +1058,6 @@ function stripMarkers(t) {
 // กุญแจที่ติดข้อมือซ้ายของสกิน: ไอเท็มซ่อน cuff:worn_cuffs_<ช่อง> ใส่ช่องเกราะ โมเดลผูกกับกระดูกแขนซ้าย (เหมือนใส่เกราะ)
 const WORN_ORDER = [["legs", EquipmentSlot.Legs], ["feet", EquipmentSlot.Feet], ["head", EquipmentSlot.Head], ["chest", EquipmentSlot.Chest]];
 const ringSlot = (k) => (WORN_ORDER.find((x) => x[0] === k) || WORN_ORDER[2])[1];
-function enforceRing(t, e, eq, inv) {
-  let dirty = false;
-  if (!e.rk) {
-    let k = null;
-    for (const [kk, sl] of WORN_ORDER) if (!eq.getEquipment(sl)) { k = kk; break; }
-    if (!k) k = CFG.RING_FALLBACK_SLOT;
-    e.rk = k; e.rslot = -1; dirty = true;
-    const cur = eq.getEquipment(ringSlot(k));
-    if (cur && !isWornCuff(cur)) {
-      e.ring = serItem(cur);
-      const i = firstEmpty(inv);
-      if (i >= 0) { inv.setItem(i, cur); e.rslot = i; }
-      eq.setEquipment(ringSlot(k), undefined);
-    }
-  }
-  const sl = ringSlot(e.rk), cur = eq.getEquipment(sl);
-  if (cur && cur.typeId === `cuff:worn_cuffs_${e.rk}`) return dirty;
-  if (cur) { const left = inv.addItem(cur); if (left) { e.extra.push(serItem(left)); dirty = true; } }
-  eq.setEquipment(sl, new ItemStack(`cuff:worn_cuffs_${e.rk}`, 1));
-  return dirty;
-}
 function firstEmpty(inv) { for (let i = 0; i < inv.size; i++) if (!inv.getItem(i)) return i; return -1; }
 // ช่องที่ถูกล็อก: มือซ้าย/ช่องโล่ (ไอเท็มกุญแจล่ามโซ่ เห็นเป็นกุญแจในมือซ้าย)
 const SH_SLOTS = [
@@ -1103,7 +1082,7 @@ function enforceSlots(t, e) {
       if (!sp.warned) { sp.warned = true; console.warn(`[cuff] lock slot failed (${sp.off}): ${err}`); }
     }
   }
-  try { if (enforceRing(t, e, eq, inv)) dirty = true; } catch (err) { if (!e.warnedRing) { e.warnedRing = true; console.warn(`[cuff] ring slot failed: ${err}`); } }
+  if (e.rk) stripWornCuffs(t); // ของค้างจาก v81 (เคยใส่กุญแจในช่องเกราะ) — เอาออก
   return dirty;
 }
 function shackleCapture(captor, target) {
@@ -1867,7 +1846,7 @@ function startSteal(p, t) {
   if (isLocked(p.id)) return actionbar(p, "§cคุณขโมยไม่ได้ในตอนนี้");
   if (!t || t.id === p.id) return;
   if (thefts.has(p.id) || boxes.has(p.id) || views.has(p.id) || isSearching(p.id)) return;
-  if (captives.has(t.id)) return actionbar(p, `§c${t.name} ถูกล็อกกุญแจมืออยู่ — ขโมยไม่ได้`);
+  if (captives.has(t.id) || shackled.has(t.id)) return actionbar(p, `§c${t.name} ถูกล็อกกุญแจมือ/ล่ามโซ่อยู่ — ขโมยไม่ได้`);
   const left = stealCdLeft(p);
   if (left > 0) { run(p, "playsound random.click @s ~ ~ ~ 0.6 0.5"); return actionbar(p, `§cถุงมือขโมยยังใช้ไม่ได้ อีก ${Math.ceil(left / 20)} วิ`); }
   if (!p.isSneaking) return actionbar(p, "§cต้องย่อตัว (Shift) ค้างไว้ตอนขโมย");
@@ -1974,7 +1953,7 @@ function tickThefts() {
     if (t.isSneaking && t.isJumping && pitch < -45) { finishSteal(sid, "caught"); continue; }
     const far = s.dimension.id !== t.dimension.id || dist(s.location, t.location) > CFG.STEAL_RANGE + 0.2;
     if (th.phase === "wait") { // ช่วงรอ 5 วิ ก่อนเริ่มขโมย
-      if (captives.has(t.id)) { cancelStealWait(sid, `${t.name} ถูกล็อกกุญแจมือ`); continue; }
+      if (captives.has(t.id) || shackled.has(t.id)) { cancelStealWait(sid, `${t.name} ถูกล็อกกุญแจมือ/ล่ามโซ่`); continue; }
       if (stuns.has(sid)) { cancelStealWait(sid, "ถูกช็อต"); continue; }
       if (!s.isSneaking) { cancelStealWait(sid, "ต้องย่อตัวค้างไว้"); continue; }
       const gh = mainHand(s);
@@ -2646,7 +2625,7 @@ function tickPrompts() {
       const tt = aimedPlayer(p);
       if (tt && !thefts.has(p.id)) {
         const left = stealCdLeft(p);
-        if (captives.has(tt.id)) actionbar(p, `§7${tt.name} ถูกล็อกกุญแจมืออยู่ ขโมยไม่ได้`);
+        if (captives.has(tt.id) || shackled.has(tt.id)) actionbar(p, `§7${tt.name} ถูกล็อกกุญแจมือ/ล่ามโซ่อยู่ ขโมยไม่ได้`);
         else if (gloveBlocked(tt.id)) actionbar(p, `§7${tt.name} กำลังถูกขโมย/ไล่ล่า ใช้ถุงมือขโมยกับเขาไม่ได้`);
         else if (left > 0) actionbar(p, `§7ถุงมือขโมยยังไม่พร้อม อีก ${Math.ceil(left / 20)} วิ`);
         else if (dist(p.location, tt.location) > CFG.STEAL_RANGE) actionbar(p, `§7เข้าใกล้ ${tt.name} อีกหน่อยเพื่อขโมย`);
