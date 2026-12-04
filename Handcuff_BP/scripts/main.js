@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v80";
+const VERSION = "v81";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -20,6 +20,7 @@ const CFG = {
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
+  RING_FALLBACK_SLOT: "head", // กุญแจติดข้อมือต้องใช้ช่องเกราะ 1 ช่อง: ใช้ช่องที่ว่างก่อน ถ้าเกราะเต็มทั้ง 4 ช่อง จะย้ายของช่องนี้เข้ากระเป๋าชั่วคราว (head|chest|legs|feet)
   FRISK_COOLDOWN: 5,     // ถุงมือค้นตัว: คูลดาวน์หลังใช้เสร็จ (วินาที)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ
@@ -1021,13 +1022,37 @@ function wornMarker() {
   m.setLore(["§7ล็อกมือซ้ายไว้ — ถอดไม่ได้", "§7จนกว่าจะไขด้วยกุญแจ"]);
   return m;
 }
-const isMarker = isWorn;
+const isMarker = (it) => isWorn(it) || isWornCuff(it);
 function stripMarkers(t) {
-  try { const inv = t.getComponent("minecraft:inventory").container; for (let i = 0; i < inv.size; i++) if (isMarker(inv.getItem(i))) inv.setItem(i, undefined); } catch {}
+  stripWornCuffs(t);
   try {
     const eq = t.getComponent("minecraft:equippable");
     if (isWorn(eq.getEquipment(EquipmentSlot.Offhand))) eq.setEquipment(EquipmentSlot.Offhand, undefined);
   } catch {}
+}
+// กุญแจที่ติดข้อมือซ้ายของสกิน: ไอเท็มซ่อน cuff:worn_cuffs_<ช่อง> ใส่ช่องเกราะ โมเดลผูกกับกระดูกแขนซ้าย (เหมือนใส่เกราะ)
+const WORN_ORDER = [["legs", EquipmentSlot.Legs], ["feet", EquipmentSlot.Feet], ["head", EquipmentSlot.Head], ["chest", EquipmentSlot.Chest]];
+const ringSlot = (k) => (WORN_ORDER.find((x) => x[0] === k) || WORN_ORDER[2])[1];
+function enforceRing(t, e, eq, inv) {
+  let dirty = false;
+  if (!e.rk) {
+    let k = null;
+    for (const [kk, sl] of WORN_ORDER) if (!eq.getEquipment(sl)) { k = kk; break; }
+    if (!k) k = CFG.RING_FALLBACK_SLOT;
+    e.rk = k; e.rslot = -1; dirty = true;
+    const cur = eq.getEquipment(ringSlot(k));
+    if (cur && !isWornCuff(cur)) {
+      e.ring = serItem(cur);
+      const i = firstEmpty(inv);
+      if (i >= 0) { inv.setItem(i, cur); e.rslot = i; }
+      eq.setEquipment(ringSlot(k), undefined);
+    }
+  }
+  const sl = ringSlot(e.rk), cur = eq.getEquipment(sl);
+  if (cur && cur.typeId === `cuff:worn_cuffs_${e.rk}`) return dirty;
+  if (cur) { const left = inv.addItem(cur); if (left) { e.extra.push(serItem(left)); dirty = true; } }
+  eq.setEquipment(sl, new ItemStack(`cuff:worn_cuffs_${e.rk}`, 1));
+  return dirty;
 }
 function firstEmpty(inv) { for (let i = 0; i < inv.size; i++) if (!inv.getItem(i)) return i; return -1; }
 // ช่องที่ถูกล็อก: มือซ้าย/ช่องโล่ (ไอเท็มกุญแจล่ามโซ่ เห็นเป็นกุญแจในมือซ้าย)
@@ -1053,11 +1078,12 @@ function enforceSlots(t, e) {
       if (!sp.warned) { sp.warned = true; console.warn(`[cuff] lock slot failed (${sp.off}): ${err}`); }
     }
   }
+  try { if (enforceRing(t, e, eq, inv)) dirty = true; } catch (err) { if (!e.warnedRing) { e.warnedRing = true; console.warn(`[cuff] ring slot failed: ${err}`); } }
   return dirty;
 }
 function shackleCapture(captor, target) {
   arrests.delete(captor.id);
-  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, extra: [] };
+  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, ring: null, rslot: -1, rk: null, extra: [] };
   try {
     const inv = target.getComponent("minecraft:inventory").container;
     const eq = target.getComponent("minecraft:equippable");
@@ -1096,6 +1122,7 @@ function unshackle(id, releaser, dead, broken) {
     if (dead) {
       const spill = [...e.extra];
       for (const sp of SH_SLOTS) if (e[sp.slot] < 0 && e[sp.off]) spill.push(e[sp.off]);
+      if (e.ring && e.rslot < 0) spill.push(e.ring);
       for (const o of spill) { const it = deserItem(o); if (it) { try { t.dimension.spawnItem(it, t.location); } catch {} } }
     } else {
       try {
@@ -1109,6 +1136,11 @@ function unshackle(id, releaser, dead, broken) {
             const cur = inv.getItem(e[sp.slot]);
             if (cur && cur.typeId === o.t) { eq.setEquipment(sp.sl(), cur); inv.setItem(e[sp.slot], undefined); }
           } else { const it = deserItem(o); if (it) eq.setEquipment(sp.sl(), it); }
+        }
+        if (e.ring) { // เกราะที่ถูกย้ายออกเพื่อใส่กุญแจที่ข้อมือ
+          const rs = ringSlot(e.rk), cur = e.rslot >= 0 ? inv.getItem(e.rslot) : undefined;
+          if (cur && cur.typeId === e.ring.t && !eq.getEquipment(rs)) { eq.setEquipment(rs, cur); inv.setItem(e.rslot, undefined); }
+          else if (e.rslot < 0) { const it = deserItem(e.ring); if (it) { if (!eq.getEquipment(rs)) eq.setEquipment(rs, it); else give(it); } }
         }
         if (e.feet) { // ของค้างจาก v75-v77 (เคยล็อกช่องรองเท้า): คืนรองเท้า
           const cur = e.fslot >= 0 ? inv.getItem(e.fslot) : undefined;
