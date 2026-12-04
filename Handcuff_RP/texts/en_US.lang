@@ -66,3 +66,6 @@ item.cuff:shackle=Chain Cuff (single)
 item.cuff:shackle.name=Chain Cuff (single)
 item.cuff:shackle_worn=Chain Cuff (locked on left hand)
 item.cuff:shackle_worn.name=Chain Cuff (locked on left hand)
+item.cuff:shackle_key=Chain Cuff Key
+item.cuff:shackle_key.name=Chain Cuff Key
+entity.cuff:hand_cuff.name=Hand Cuff

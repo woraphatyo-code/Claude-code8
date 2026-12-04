@@ -82,6 +82,9 @@
     },
     "cuff_shackle": {
       "textures": "textures/items/shackle"
+    },
+    "cuff_shackle_key": {
+      "textures": "textures/items/shackle_key"
     }
   }
 }

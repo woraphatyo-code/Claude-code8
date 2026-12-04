@@ -66,3 +66,6 @@ item.cuff:shackle=กุญแจมือล่ามโซ่ (ข้างเ
 item.cuff:shackle.name=กุญแจมือล่ามโซ่ (ข้างเดียว)
 item.cuff:shackle_worn=กุญแจมือล่ามโซ่ที่ล็อกมือซ้ายอยู่
 item.cuff:shackle_worn.name=กุญแจมือล่ามโซ่ที่ล็อกมือซ้ายอยู่
+item.cuff:shackle_key=กุญแจไขกุญแจมือล่ามโซ่
+item.cuff:shackle_key.name=กุญแจไขกุญแจมือล่ามโซ่
+entity.cuff:hand_cuff.name=Hand Cuff

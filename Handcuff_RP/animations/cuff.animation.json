@@ -222,19 +222,6 @@
           ]
         }
       }
-    },
-    "animation.cuff.chain_pulled": {
-      "loop": false,
-      "animation_length": 0.5,
-      "bones": {
-        "rightarm": {
-          "rotation": [
-            "return (-90.0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (-6.0 - this) * (variable.is_first_person ? 0.0 : 1.0);",
-            "return (0.0 - this) * (variable.is_first_person ? 0.0 : 1.0);"
-          ]
-        }
-      }
     }
   }
 }
