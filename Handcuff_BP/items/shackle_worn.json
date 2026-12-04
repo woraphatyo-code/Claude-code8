@@ -19,6 +19,10 @@
       },
       "minecraft:allow_off_hand": {
         "value": true
+      },
+      "minecraft:wearable": {
+        "slot": "slot.weapon.offhand",
+        "protection": 0
       }
     }
   }

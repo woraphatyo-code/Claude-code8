@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v87";
+const VERSION = "v88";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1045,6 +1045,9 @@ function wornMarker() {
   const m = new ItemStack(SHACKLE_WORN, 1);
   m.nameTag = "§6กุญแจมือล่ามโซ่";
   m.setLore(["§7ล็อกมือซ้ายไว้ — ถอดไม่ได้", "§7จนกว่าจะไขด้วยกุญแจ"]);
+  // ล็อกไว้ในช่อง: เกมไม่ให้ย้าย/ทิ้ง/ถอดเอง (แบบเดียวกับ "Can't Move Items" ของแอดออนปลอกคอ)
+  try { m.lockMode = "slot"; } catch {}
+  try { m.keepOnDeath = false; } catch {}
   return m;
 }
 const isMarker = (it) => isWorn(it) || isWornCuff(it);
