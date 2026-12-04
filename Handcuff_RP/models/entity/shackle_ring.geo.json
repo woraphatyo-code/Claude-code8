@@ -1,0 +1,31 @@
+{
+  "format_version": "1.8.0",
+  "geometry.cuff.shackle_ring:geometry.cuff.uniform1": {
+    "bones": [
+      {
+        "name": "head",
+        "reset": true
+      },
+      {
+        "name": "hat",
+        "reset": true
+      },
+      {
+        "name": "body",
+        "reset": true
+      },
+      {
+        "name": "leftArm",
+        "reset": true
+      },
+      {
+        "name": "rightLeg",
+        "reset": true
+      },
+      {
+        "name": "leftLeg",
+        "reset": true
+      }
+    ]
+  }
+}
