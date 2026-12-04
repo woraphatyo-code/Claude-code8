@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v84";
+const VERSION = "v85";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1017,12 +1017,29 @@ function loadShackled() {
   try { const r = world.getDynamicProperty(SH_PROP); if (typeof r === "string") for (const [k, v] of JSON.parse(r)) { if (!v.extra) v.extra = []; if (typeof v.hp !== "number") v.hp = 100; shackled.set(k, v); } } catch {}
 }
 // ตำแหน่งกุญแจที่มือซ้ายของคนถูกล่าม (ไอเท็มในช่องมือซ้ายที่เห็นอยู่ในมือ) — โซ่ผูกที่จุดนี้
+// ทิศลำตัวโดยประมาณ (เกมไม่บอกทิศลำตัว มีแต่ทิศหัน): เดินอยู่ = ลำตัวหันตามหัวเร็วๆ, ยืนนิ่ง = ลำตัวค้างไว้จนหัวหันเกิน 75°
+const bodyYaw = new Map();
+const wrapDeg = (d) => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+function updateBodyYaw(p) {
+  let head = 0; try { head = p.getRotation().y; } catch {}
+  let b = bodyYaw.get(p.id);
+  if (b === undefined) b = head;
+  let speed = 0;
+  try { const v = p.getVelocity(); speed = Math.hypot(v.x, v.z); } catch {}
+  const d = wrapDeg(head - b);
+  if (speed > 0.03) b += d * 0.3;
+  else if (Math.abs(d) > 75) b += d - Math.sign(d) * 75;
+  b = wrapDeg(b);
+  bodyYaw.set(p.id, b);
+  return b;
+}
 function cuffTop(c) {
   const l = c.location;
-  let yaw = 0; try { yaw = c.getRotation().y; } catch {}
-  const r = yaw * Math.PI / 180, fx = -Math.sin(r), fz = Math.cos(r);
+  const r = updateBodyYaw(c) * Math.PI / 180; // ใช้ทิศลำตัว (แขนติดลำตัว ไม่ใช่ทิศหัน)
+  const fx = -Math.sin(r), fz = Math.cos(r);
   const sn = !!c.isSneaking;
-  return { x: l.x + fz * 0.34 + fx * 0.2, y: l.y + (sn ? 0.7 : 0.88), z: l.z - fx * 0.34 + fz * 0.2 };
+  // แขนซ้ายห้อยข้างลำตัว: กึ่งกลางแขนห่างตัว 0.375 บล็อก, วงกุญแจอยู่ที่ข้อมือ สูงจากเท้า ~0.86
+  return { x: l.x + fz * 0.4, y: l.y + (sn ? 0.72 : 0.88), z: l.z - fx * 0.4 };
 }
 function wornMarker() {
   const m = new ItemStack(SHACKLE_WORN, 1);
