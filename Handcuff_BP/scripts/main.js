@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v79";
+const VERSION = "v80";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -267,7 +267,7 @@ function startArrest(captor, target, kind = "cuff") {
   });
   run(captor, "playsound random.click @a ~ ~ ~ 1 0.8");
   try { captor.sendMessage(kind === "shackle" ? `§6เริ่มล่ามโซ่ ${target.name} — อย่าขยับ 5 วินาที` : `§aเริ่มจับกุม ${target.name} — อย่าขยับ 5 วินาที`); } catch {}
-  try { target.sendMessage("§c⚠ มีคนกำลังจะจับคุณ! อย่าขยับ"); } catch {}
+  try { target.sendMessage(kind === "shackle" ? "§6⚠ มีคนกำลังจะล่ามโซ่คุณ! อย่าขยับ" : "§c⚠ มีคนกำลังจะจับคุณ! อย่าขยับ"); } catch {}
 }
 
 function cancelArrest(captorId, reason) {
@@ -275,7 +275,7 @@ function cancelArrest(captorId, reason) {
   if (!a) return;
   arrests.delete(captorId);
   const c = getPlayer(captorId), t = getPlayer(a.targetId);
-  if (c) actionbar(c, `§cยกเลิกการจับกุม: ${reason}`);
+  if (c) actionbar(c, `§cยกเลิก${a.kind === "shackle" ? "การล่ามโซ่" : "การจับกุม"}: ${reason}`);
   if (t) actionbar(t, "§aคุณหลุดแล้ว!");
 }
 
@@ -2496,8 +2496,9 @@ function tickArrests() {
     const SEG = 20;
     const filled = Math.min(SEG, Math.floor((a.ticks / CFG.CUFF_TICKS) * SEG));
     const barText = "§a" + "█".repeat(filled) + "§8" + "█".repeat(SEG - filled);
-    actionbar(captor, `§eกำลังจับกุม ${a.targetName}  ${barText} §f${left}s`);
-    actionbar(target, `§cคุณกำลังถูกจับกุม! อย่าขยับ §f${left}s`);
+    const sh = a.kind === "shackle";
+    actionbar(captor, `§e${sh ? "กำลังล่ามโซ่" : "กำลังจับกุม"} ${a.targetName}  ${barText} §f${left}s`);
+    actionbar(target, `§c${sh ? "คุณกำลังถูกล่ามโซ่" : "คุณกำลังถูกจับกุม"}! อย่าขยับ §f${left}s`);
     if (a.ticks >= CFG.CUFF_TICKS) { if (a.kind === "shackle") shackleCapture(captor, target); else capture(captor, target); }
   }
 }
