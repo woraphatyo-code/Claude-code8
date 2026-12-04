@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v78";
+const VERSION = "v79";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1007,15 +1007,14 @@ function saveShackled() { try { world.setDynamicProperty(SH_PROP, shackled.size 
 function loadShackled() {
   try { const r = world.getDynamicProperty(SH_PROP); if (typeof r === "string") for (const [k, v] of JSON.parse(r)) { if (!v.extra) v.extra = []; if (typeof v.hp !== "number") v.hp = 100; shackled.set(k, v); } } catch {}
 }
-// ตำแหน่งข้อมือขวาของคนถูกล่าม (แขนห้อยข้างลำตัว) และจุดห่วงบนกุญแจที่โซ่ผูก
-function rightHand(c) {
+// ตำแหน่งกุญแจที่มือซ้ายของคนถูกล่าม (ไอเท็มในช่องมือซ้ายที่เห็นอยู่ในมือ) — โซ่ผูกที่จุดนี้
+function cuffTop(c) {
   const l = c.location;
   let yaw = 0; try { yaw = c.getRotation().y; } catch {}
   const r = yaw * Math.PI / 180, fx = -Math.sin(r), fz = Math.cos(r);
   const sn = !!c.isSneaking;
-  return { x: l.x - fz * 0.31 + fx * 0.04, y: l.y + (sn ? 0.62 : 0.75), z: l.z + fx * 0.31 + fz * 0.04, yaw };
+  return { x: l.x + fz * 0.34 + fx * 0.2, y: l.y + (sn ? 0.7 : 0.88), z: l.z - fx * 0.34 + fz * 0.2 };
 }
-const cuffTop = (c) => { const h = rightHand(c); return { x: h.x, y: h.y + 0.14, z: h.z }; };
 function wornMarker() {
   const m = new ItemStack(SHACKLE_WORN, 1);
   m.nameTag = "§6กุญแจมือล่ามโซ่";
@@ -1031,7 +1030,7 @@ function stripMarkers(t) {
   } catch {}
 }
 function firstEmpty(inv) { for (let i = 0; i < inv.size; i++) if (!inv.getItem(i)) return i; return -1; }
-// ช่องที่ถูกล็อก: มือซ้าย/ช่องโล่ (ไอเท็มกุญแจล่ามโซ่ — วาดเป็นวงกุญแจที่ข้อมือขวาด้วย attachable)
+// ช่องที่ถูกล็อก: มือซ้าย/ช่องโล่ (ไอเท็มกุญแจล่ามโซ่ เห็นเป็นกุญแจในมือซ้าย)
 const SH_SLOTS = [
   { sl: () => EquipmentSlot.Offhand, ok: isWorn, make: wornMarker, off: "off", slot: "slot" },
 ];
