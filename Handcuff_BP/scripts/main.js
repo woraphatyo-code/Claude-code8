@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v74";
+const VERSION = "v75";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -20,6 +20,7 @@ const CFG = {
   REPAIR_STEP: 10,       // ซ่อม: เพิ่ม % ต่อครั้งที่ผ่าน
   COST_HIT: 1,           // ความทนของเหล็กงัด/ประแจที่เสียต่อการผ่าน
   MISS_HEAL: 5,          // พลาดตอน "พัง" (คนอื่น/ตัวเอง): เลือดกุญแจเด้งกลับ +5% (ตอนซ่อมพลาดไม่ลด)
+  HAND_CUFF_ENTITY: false, // สำรอง: ใช้เอนทิตีกุญแจลอยตามข้อมือแทนวงที่ติดสกิน (ปกติปิด)
   FRISK_COOLDOWN: 5,     // ถุงมือค้นตัว: คูลดาวน์หลังใช้เสร็จ (วินาที)
   FRISK_TICKS: 60,       // ค้นตัวใช้เวลา 3 วินาที
   FRISK_MODE: "chest",   // "chest" = หน้าต่างกล่องเปิดอัตโนมัติ | "box" = กล่องจริงของเกม (คลิกขวาเปิด) | "form" = หน้าต่างรายการ
@@ -61,6 +62,7 @@ const SHACKLE_ID = "cuff:shackle";           // กุญแจมือล่�
 const SHACKLE_WORN = "cuff:shackle_worn";   // ไอเท็มล็อกช่องมือซ้ายของคนที่ถูกล่ามโซ่
 const SH_PROP = "cuff:shackled";
 const SKEY_ID = "cuff:shackle_key";         // กุญแจไขกุญแจมือล่ามโซ่ (สีส้ม)
+const RING_ID = "cuff:shackle_ring";        // ไอเท็มสวมช่องรองเท้า วาดวงกุญแจติดข้อมือขวาของสกิน
 const HANDCUFF_ENT = "cuff:hand_cuff";      // เอนทิตีกุญแจมือข้างเดียวที่ข้อมือขวา
 const CANISTER_ID = "cuff:stun_canister"; // ระเบิดไฟฟ้า (คง id เดิม)
 const BATON_ID = "cuff:stun_baton";
@@ -224,6 +226,7 @@ function removeAllKeys(targetId, convert = false) {
 // ===================== บันทึกสถานะ =====================
 function save() {
   try { world.setDynamicProperty(PROP, JSON.stringify([...captives])); } catch {}
+  saveShackled();
 }
 function load() {
   try {
@@ -241,7 +244,7 @@ system.runTimeout(() => {
     }
   }
 }, 40);
-system.runTimeout(() => { for (const id of captives.keys()) updateTag(id); }, 60);
+system.runTimeout(() => { for (const id of captives.keys()) updateTag(id); for (const id of shackled.keys()) updateTag(id); }, 60);
 
 // ===================== เริ่ม / ยกเลิก / จบการจับ =====================
 // ระหว่างไล่ล่า (ทั้งเหยื่อและโจร) ห้ามใช้ถุงมือค้นตัว / ถุงมือขโมย / กุญแจมือ
@@ -420,11 +423,13 @@ function baseTag(p) {
   return raw.includes(TAG_MARK) ? p.name : raw.split("\n")[0];
 }
 const decoyOn = (c) => (c.decoyUntil || 0) > system.currentTick;
+const cuffRec = (id) => captives.get(id) || shackled.get(id);
 function updateTag(id) {
-  const t = getPlayer(id), c = captives.get(id);
+  const t = getPlayer(id), c = cuffRec(id);
   if (!t || !c) return;
   const shown = decoyOn(c) ? 100 : c.hp; // กระป๋องหลอก: คนอื่นเห็น 100%
-  try { t.nameTag = `${c.tag || c.name}\n${TAG_MARK} ${cuffBar(shown)} §f${Math.ceil(shown)}%`; } catch {}
+  const mark = captives.has(id) ? TAG_MARK : "§8[§6ล่ามโซ่§8]";
+  try { t.nameTag = `${c.tag || c.name}\n${mark} ${cuffBar(shown)} §f${Math.ceil(shown)}%`; } catch {}
 }
 function restoreTag(t, c) {
   try { t.nameTag = (c && c.tag) || t.name; } catch {}
@@ -472,7 +477,7 @@ function dropWorksOf(playerId) {
 }
 
 function startWork(worker, target, mode) {
-  const c = captives.get(target.id);
+  const c = cuffRec(target.id);
   if (!c) return;
   if (works.has(target.id)) return actionbar(worker, "§cมีคนกำลังทำอะไรกับกุญแจมือคนนี้อยู่");
   if (mode !== "self" && (worker.dimension.id !== target.dimension.id || dist(worker.location, target.location) > CFG.ACTION_RANGE)) {
@@ -499,7 +504,7 @@ function startWork(worker, target, mode) {
 function attempt(s, actor) {
   const r = Pick.click(s, system.currentTick);
   if (r.result === "locked") return;
-  const c = captives.get(s.targetId), target = getPlayer(s.targetId);
+  const c = cuffRec(s.targetId), target = getPlayer(s.targetId);
   if (!c || !target) return endWork(s.targetId);
   const l = target.location;
   if (s.mode === "self") {
@@ -538,6 +543,7 @@ function attempt(s, actor) {
     endWork(target.id);
     if (s.mode !== "self") say(actor, `§aพังกุญแจมือของ ${target.name} แล้ว!`);
     say(target, "§aกุญแจมือพังแล้ว!");
+    if (shackled.has(target.id)) return unshackle(target.id, undefined, false, true);
     return release(target.id, undefined, true);
   }
   if (s.mode === "repair" && c.hp >= 100) {
@@ -554,21 +560,22 @@ function attempt(s, actor) {
 function handleClick(p, item, hint) {
   const tool = isTool(item) ? item.typeId : undefined;
   const isCap = captives.has(p.id);
+  const isShk = shackled.has(p.id) && !isCap;
   const gun = isTaser(item), chainItem = isChain(item), can = isCanister(item), dec = isDecoy(item), glove = isGlove(item), sglove = isStealGlove(item);
-  if (!isCap && !tool && !gun && !chainItem && !can && !dec && !glove && !sglove && !workerOf.has(p.id)) return false;
+  if (!isCap && !(isShk && tool) && !(isShk && (isGlove(item) || isStealGlove(item))) && !tool && !gun && !chainItem && !can && !dec && !glove && !sglove && !workerOf.has(p.id)) return false;
   const now = system.currentTick;
   if (now - (lastClick.get(p.id) ?? -99) < 3) return true; // อีเวนต์เดียวกันที่เด้งมาหลายทาง
   lastClick.set(p.id, now);
   if (dec) { startEat(p, item); return true; }
   if (sglove) {
-    if (isCap) { actionbar(p, "§cคุณถูกจับอยู่ ขโมยไม่ได้"); return true; }
+    if (isCap || isShk) { actionbar(p, isCap ? "§cคุณถูกจับอยู่ ขโมยไม่ได้" : "§cมือคุณถูกล่ามโซ่ ใช้ถุงมือขโมยไม่ได้"); return true; }
     const tg = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
     if (!tg) actionbar(p, "§cเล็งไปที่ผู้เล่นที่จะขโมยแล้วคลิกขวาด้วยถุงมือขโมย");
     else startSteal(p, tg);
     return true;
   }
   if (glove) {
-    if (isCap) { actionbar(p, "§cคุณถูกจับอยู่ ค้นตัวคนอื่นไม่ได้"); return true; }
+    if (isCap || isShk) { actionbar(p, isCap ? "§cคุณถูกจับอยู่ ค้นตัวคนอื่นไม่ได้" : "§cมือคุณถูกล่ามโซ่ ใช้ถุงมือค้นตัวไม่ได้"); return true; }
     const tg = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
     if (!tg) actionbar(p, "§cเล็งไปที่ผู้เล่นที่จะค้นตัวแล้วคลิกขวาด้วยถุงมือค้นตัว");
     else startFrisk(p, tg);
@@ -578,13 +585,13 @@ function handleClick(p, item, hint) {
   if (can) { throwCanister(p, item); return true; }
   if (chainItem) { chainClick(p, item, hint); return true; }
 
-  if (isCap) {
+  if (isCap || isShk) {
     const s = works.get(p.id);
     if (s && s.workerId !== p.id) { cancelWork(p.id, "ผู้ถูกจับยกเลิก"); return true; }
     if (s) { if (tool === PICK_ID) attempt(s, p); return true; }
     if (tool === PICK_ID) startWork(p, p, "self");
     else if (tool === WRENCH_ID) actionbar(p, "§cประแจใช้ซ่อมกุญแจมือของคนอื่นเท่านั้น");
-    else actionbar(p, "§cคุณถูกกุญแจมือล็อกอยู่ — ถือเหล็กงัดกุญแจแล้วกด คลิกซ้าย/ขวา เพื่อแหก");
+    else if (isCap) actionbar(p, "§cคุณถูกกุญแจมือล็อกอยู่ — ถือเหล็กงัดกุญแจแล้วกด คลิกซ้าย/ขวา เพื่อแหก");
     return true;
   }
 
@@ -596,7 +603,7 @@ function handleClick(p, item, hint) {
   if (!tool) return false;
   const target = hint && hint.typeId === "minecraft:player" ? hint : aimedPlayer(p);
   if (!target) actionbar(p, "§cเล็งไปที่ผู้เล่นที่ถูกจับก่อนแล้วกด คลิกซ้าย/ขวา");
-  else if (!captives.has(target.id)) actionbar(p, `§c${target.name} ไม่ได้ถูกจับอยู่`);
+  else if (!cuffRec(target.id)) actionbar(p, `§c${target.name} ไม่ได้ถูกจับ/ล่ามโซ่อยู่`);
   else startWork(p, target, tool === PICK_ID ? "break" : "repair");
   return true;
 }
@@ -604,7 +611,7 @@ function handleClick(p, item, hint) {
 function tickWorks() {
   const now = system.currentTick;
   for (const [tid, s] of [...works]) {
-    const t = getPlayer(tid), w = getPlayer(s.workerId), c = captives.get(tid);
+    const t = getPlayer(tid), w = getPlayer(s.workerId), c = cuffRec(tid);
     if (!t || !w || !c) { endWork(tid); continue; }
     const held = mainHand(w);
     if (!held || held.typeId !== MODE_TOOL[s.mode]) { cancelWork(tid, "เก็บอุปกรณ์"); continue; }
@@ -973,7 +980,6 @@ function tickChains() {
       // คนที่ถูกล่ามโซ่เดินได้ตามปกติ แต่เมื่อโซ่ตึงจะถูกดึงจริงๆ (แรงผลัก + หน่วงความเร็ว ไม่วาร์ป)
       const ex = d - L;
       try { c.addEffect("slowness", 4, { amplifier: ex < 0.5 ? 1 : ex < 1.5 ? 3 : 6, showParticles: false }); } catch {}
-      if (now % 20 === 0) actionbar(c, "§6โซ่ดึงคุณอยู่ — เดินตามผู้ล่าม");
     }
     if (d > L) {
       // แรงดึงแบบควบคุมป้อนกลับ: อยากให้ผู้ถูกล่ามเดินด้วยความเร็วเท่าผู้ล่าม + เร่งเพิ่มตามที่โซ่ยืดเกิน
@@ -1002,7 +1008,7 @@ const shackled = new Map();
 const isWorn = (it) => !!it && it.typeId === SHACKLE_WORN;
 function saveShackled() { try { world.setDynamicProperty(SH_PROP, shackled.size ? JSON.stringify([...shackled]) : undefined); } catch {} }
 function loadShackled() {
-  try { const r = world.getDynamicProperty(SH_PROP); if (typeof r === "string") for (const [k, v] of JSON.parse(r)) { if (!v.extra) v.extra = []; shackled.set(k, v); } } catch {}
+  try { const r = world.getDynamicProperty(SH_PROP); if (typeof r === "string") for (const [k, v] of JSON.parse(r)) { if (!v.extra) v.extra = []; if (typeof v.hp !== "number") v.hp = 100; shackled.set(k, v); } } catch {}
 }
 // ตำแหน่งข้อมือขวาของคนถูกล่าม (แขนห้อยข้างลำตัว) และจุดห่วงบนกุญแจที่โซ่ผูก
 function rightHand(c) {
@@ -1031,43 +1037,59 @@ function wornMarker() {
   m.setLore(["§7ล็อกมือซ้ายไว้ — ถอดไม่ได้", "§7จนกว่าจะไขด้วยกุญแจ"]);
   return m;
 }
+const isRingItem = (it) => !!it && it.typeId === RING_ID;
+const isMarker = (it) => isWorn(it) || isRingItem(it);
+function ringMarker() { const m = new ItemStack(RING_ID, 1); m.nameTag = "§6กุญแจมือล่ามโซ่ (ข้อมือขวา)"; return m; }
 function stripMarkers(t) {
-  try { const inv = t.getComponent("minecraft:inventory").container; for (let i = 0; i < inv.size; i++) if (isWorn(inv.getItem(i))) inv.setItem(i, undefined); } catch {}
-  try { const eq = t.getComponent("minecraft:equippable"); if (isWorn(eq.getEquipment(EquipmentSlot.Offhand))) eq.setEquipment(EquipmentSlot.Offhand, undefined); } catch {}
+  try { const inv = t.getComponent("minecraft:inventory").container; for (let i = 0; i < inv.size; i++) if (isMarker(inv.getItem(i))) inv.setItem(i, undefined); } catch {}
+  try {
+    const eq = t.getComponent("minecraft:equippable");
+    if (isWorn(eq.getEquipment(EquipmentSlot.Offhand))) eq.setEquipment(EquipmentSlot.Offhand, undefined);
+    if (isRingItem(eq.getEquipment(EquipmentSlot.Feet))) eq.setEquipment(EquipmentSlot.Feet, undefined);
+  } catch {}
 }
 function firstEmpty(inv) { for (let i = 0; i < inv.size; i++) if (!inv.getItem(i)) return i; return -1; }
-// ย้ายของมือซ้ายเข้ากระเป๋า แล้วใส่ไอเท็มล็อก; ทำซ้ำทุกจังหวะเพื่อกันการสลับมือ/ลากของ
-function enforceOffhand(t, e) {
+// ช่องที่ถูกล็อก: มือซ้าย (ไอเท็มล็อก) และช่องรองเท้า (ไอเท็มวงกุญแจที่ข้อมือขวา)
+const SH_SLOTS = [
+  { sl: () => EquipmentSlot.Offhand, ok: isWorn, make: wornMarker, off: "off", slot: "slot" },
+  { sl: () => EquipmentSlot.Feet, ok: isRingItem, make: ringMarker, off: "feet", slot: "fslot" },
+];
+// ย้ายของที่ไม่ใช่ไอเท็มล็อกออกจากช่องเข้ากระเป๋า แล้วใส่ไอเท็มล็อก; ทำซ้ำทุก tick กันการสลับ/ลากของ
+function enforceSlots(t, e) {
   const inv = t.getComponent("minecraft:inventory").container;
   const eq = t.getComponent("minecraft:equippable");
-  for (let i = 0; i < inv.size; i++) if (isWorn(inv.getItem(i))) inv.setItem(i, undefined);
-  const off = eq.getEquipment(EquipmentSlot.Offhand);
-  if (isWorn(off)) return false;
+  for (let i = 0; i < inv.size; i++) if (isMarker(inv.getItem(i))) inv.setItem(i, undefined);
   let dirty = false;
-  if (off) {
-    const left = inv.addItem(off);
-    if (left) { e.extra.push(serItem(left)); dirty = true; }
+  for (const sp of SH_SLOTS) {
+    const cur = eq.getEquipment(sp.sl());
+    if (sp.ok(cur)) continue;
+    if (cur) {
+      const left = inv.addItem(cur);
+      if (left) { e.extra.push(serItem(left)); dirty = true; }
+    }
+    eq.setEquipment(sp.sl(), sp.make());
   }
-  eq.setEquipment(EquipmentSlot.Offhand, wornMarker());
   return dirty;
 }
 function shackleCapture(captor, target) {
   arrests.delete(captor.id);
-  const e = { captorId: captor.id, captorName: captor.name, name: target.name, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, extra: [] };
+  const e = { captorId: captor.id, captorName: captor.name, name: target.name, tag: baseTag(target), hp: 100, cuff: consumeHeld(captor, SHACKLE_ID), off: null, slot: -1, feet: null, fslot: -1, extra: [] };
   try {
     const inv = target.getComponent("minecraft:inventory").container;
     const eq = target.getComponent("minecraft:equippable");
-    const off = eq.getEquipment(EquipmentSlot.Offhand);
-    if (off && !isWorn(off)) {
-      e.off = serItem(off);
+    for (const sp of SH_SLOTS) {
+      const it = eq.getEquipment(sp.sl());
+      if (!it || sp.ok(it)) continue;
+      e[sp.off] = serItem(it);
       const slot = firstEmpty(inv);
-      if (slot >= 0) { inv.setItem(slot, off); e.slot = slot; }
-      eq.setEquipment(EquipmentSlot.Offhand, undefined);
+      if (slot >= 0) { inv.setItem(slot, it); e[sp.slot] = slot; }
+      eq.setEquipment(sp.sl(), undefined);
     }
   } catch {}
   shackled.set(target.id, e);
-  try { enforceOffhand(target, e); } catch {}
+  try { enforceSlots(target, e); } catch {}
   saveShackled();
+  updateTag(target.id);
   animPolice(captor);
   run(target, "playsound random.anvil_land @a ~ ~ ~ 1 1.6");
   run(target, "playsound armor.equip_chain @a ~ ~ ~ 1 0.8");
@@ -1075,52 +1097,70 @@ function shackleCapture(captor, target) {
   say(target, "§6คุณถูกล่ามโซ่ (มือซ้ายล็อก)");
   say(captor, `§aล่ามโซ่ ${target.name} แล้ว §7— ใช้ไอเท็มโซ่คลิกขวาที่เขาเพื่อจูง (กุญแจมือจะได้คืนเมื่อไขด้วยกุญแจ)`);
 }
-function unshackle(id, releaser, dead) {
+// broken = กุญแจมือถูกพัง/แหก (ไม่ได้ตัวกุญแจคืน กุญแจไขกลายเป็นกุญแจธรรมดา)
+function unshackle(id, releaser, dead, broken) {
   const e = shackled.get(id);
   if (!e) return;
   shackled.delete(id);
+  endWork(id);
   saveShackled();
   killChain(id);
   removeHandCuff(id);
   const t = getPlayer(id);
   if (t) {
     stripMarkers(t);
+    try { restoreTag(t, e); } catch {}
     if (dead) {
-      const spill = [...e.extra]; if (e.slot < 0 && e.off) spill.push(e.off);
+      const spill = [...e.extra];
+      for (const sp of SH_SLOTS) if (e[sp.slot] < 0 && e[sp.off]) spill.push(e[sp.off]);
       for (const o of spill) { const it = deserItem(o); if (it) { try { t.dimension.spawnItem(it, t.location); } catch {} } }
     } else {
       try {
         const inv = t.getComponent("minecraft:inventory").container;
         const eq = t.getComponent("minecraft:equippable");
         const give = (it) => { const left = inv.addItem(it); if (left) { try { t.dimension.spawnItem(left, t.location); } catch {} } };
-        let back = false;
-        if (e.slot >= 0 && e.off) {
-          const cur = inv.getItem(e.slot);
-          if (cur && cur.typeId === e.off.t) { eq.setEquipment(EquipmentSlot.Offhand, cur); inv.setItem(e.slot, undefined); back = true; }
-        } else if (e.off) {
-          const it = deserItem(e.off); if (it) { eq.setEquipment(EquipmentSlot.Offhand, it); back = true; }
+        for (const sp of SH_SLOTS) {
+          const o = e[sp.off];
+          if (!o) continue;
+          if (e[sp.slot] >= 0) {
+            const cur = inv.getItem(e[sp.slot]);
+            if (cur && cur.typeId === o.t) { eq.setEquipment(sp.sl(), cur); inv.setItem(e[sp.slot], undefined); }
+          } else { const it = deserItem(o); if (it) eq.setEquipment(sp.sl(), it); }
         }
-        void back;
         for (const o of e.extra) { const it = deserItem(o); if (it) give(it); }
       } catch {}
-      releaseSounds(t, releaser, false);
-      say(t, "§aคุณถูกปลดกุญแจมือล่ามโซ่แล้ว");
+      releaseSounds(t, releaser, !!broken);
+      if (broken) dropBroken(t);
+      say(t, broken ? "§aกุญแจมือล่ามโซ่พังแล้ว!" : "§aคุณถูกปลดกุญแจมือล่ามโซ่แล้ว");
     }
   }
-  if (e.cuff && !dead) {
+  if (e.cuff && !dead && !broken) {
     const r = releaser || getPlayer(e.captorId);
     if (r) { giveKey(r, new ItemStack(SHACKLE_ID, 1)); try { r.sendMessage("§aได้รับกุญแจมือล่ามโซ่คืนแล้ว"); } catch {} }
   }
-  removeAllKeys(id, false);
-  if (releaser) { animPolice(releaser); say(releaser, `§aคุณปลดกุญแจมือล่ามโซ่ของ ${e.name} แล้ว`); }
+  removeAllKeys(id, !!broken);
+  if (releaser && !broken) { animPolice(releaser); say(releaser, `§aคุณปลดกุญแจมือล่ามโซ่ของ ${e.name} แล้ว`); }
 }
 function tickShackled() {
+  const now = system.currentTick;
   let dirty = false;
   for (const [id, e] of shackled) {
     const t = getPlayer(id);
     if (!t) { removeHandCuff(id); continue; }
-    tickHandCuff(t);
-    try { if (enforceOffhand(t, e)) dirty = true; } catch {}
+    if (CFG.HAND_CUFF_ENTITY) tickHandCuff(t);
+    try { if (enforceSlots(t, e)) dirty = true; } catch {}
+    if (now % 4 === 0) {
+      try { lastHp.set(id, t.getComponent("minecraft:health").currentValue); } catch {}
+      const ws = works.get(id);
+      if (!ws && !inPursuit(id) && !stuns.has(id)) {
+        const h = mainHand(t);
+        const extra = h && h.typeId === PICK_ID ? " §7[คลิกซ้าย/ขวา] งัดกุญแจ" : h && (isGlove(h) || isStealGlove(h)) ? " §c| ใช้ถุงมือไม่ได้" : "";
+        actionbar(t, `§6กุญแจล่ามโซ่ ${cuffBar(e.hp)} §f${Math.ceil(e.hp)}%` + extra);
+      } else if (ws && ws.mode !== "self") {
+        const w = getPlayer(ws.workerId);
+        actionbar(t, `§e${w ? w.name : "ใครบางคน"} กำลัง${ws.mode === "repair" ? "ซ่อม" : "พัง"}กุญแจคุณ §7(ย่อตัวเพื่อยกเลิก) §6${cuffBar(e.hp)} §f${Math.ceil(e.hp)}%`);
+      }
+    }
   }
   if (dirty) saveShackled();
 }
@@ -1129,7 +1169,7 @@ safeSub(world.afterEvents, "entitySpawn", (ev) => {
   const en = ev.entity;
   if (!en || en.typeId !== "minecraft:item") return;
   const it = en.getComponent("minecraft:item")?.itemStack;
-  if (it && it.typeId === SHACKLE_WORN) { try { en.remove(); } catch {} }
+  if (it && isMarker(it)) { try { en.remove(); } catch {} }
 });
 
 // ===================== กระป๋องช็อตไฟฟ้า (ปา → ตกพื้น → ปล่อยไฟ ช็อตทุกคนรอบๆ 7 วิ) =====================
@@ -1391,6 +1431,7 @@ const friskCdLeft = (p) => Math.max(0, (friskCd.get(p.id) ?? 0) - system.current
 const isSearching = (id) => { for (const f of frisks.values()) if (f.searcherId === id) return true; return false; };
 function startFrisk(p, target) {
   if (inPursuit(p.id)) return banMsg(p);
+  if (shackled.has(p.id)) return actionbar(p, "§cมือคุณถูกล่ามโซ่ ใช้ถุงมือค้นตัวไม่ได้");
   if (gloveBlocked(target.id)) return actionbar(p, `§c${target.name} กำลังถูกขโมย/ไล่ล่า — ใช้ถุงมือค้นตัวกับเขาไม่ได้`);
   if (isLocked(p.id)) return actionbar(p, "§cคุณค้นตัวไม่ได้ในตอนนี้");
   if (arrests.has(p.id) || workerOf.has(p.id) || isSearching(p.id)) return actionbar(p, "§cคุณกำลังทำอย่างอื่นอยู่");
@@ -1777,6 +1818,7 @@ const stealCdLeft = (p) => Math.max(0, (stealCd.get(p.id) ?? 0) - system.current
 
 function startSteal(p, t) {
   if (inPursuit(p.id)) return banMsg(p);
+  if (shackled.has(p.id)) return actionbar(p, "§cมือคุณถูกล่ามโซ่ ใช้ถุงมือขโมยไม่ได้");
   if (t && gloveBlocked(t.id)) return actionbar(p, `§c${t.name} กำลังถูกขโมย/ไล่ล่า — ใช้ถุงมือขโมยกับเขาไม่ได้`);
   if (isLocked(p.id)) return actionbar(p, "§cคุณขโมยไม่ได้ในตอนนี้");
   if (!t || t.id === p.id) return;
@@ -2319,7 +2361,7 @@ safeSub(world.afterEvents, "entityHitEntity", (e) => {
     return;
   }
   // ถือเหล็กงัด/ประแจแล้วตีผู้ถูกจับ = เริ่มพัง/ซ่อม (ไม่ทำร้ายเขา)
-  if (!captives.has(a.id) && t && t.typeId === "minecraft:player" && captives.has(t.id) && isTool(mainHand(a))) {
+  if (!captives.has(a.id) && t && t.typeId === "minecraft:player" && cuffRec(t.id) && isTool(mainHand(a))) {
     try { const hc = t.getComponent("minecraft:health"), prev = lastHp.get(t.id); if (hc && prev !== undefined) hc.setCurrentValue(prev); } catch {}
     handleClick(a, mainHand(a), t);
     return;
@@ -2438,6 +2480,7 @@ safeSub(world.afterEvents, "playerSpawn", ({ player, initialSpawn }) => {
   system.runTimeout(() => {
     try { player.sendMessage(`§a[มอดจับตัว] ${VERSION} โหลดแล้ว ✔ §7| §6by ${WATERMARK}`); } catch {}
     if (captives.has(player.id)) { animHold(player); updateTag(player.id); }
+    else if (shackled.has(player.id)) updateTag(player.id);
     else { try { if ((player.nameTag || "").includes(TAG_MARK)) player.nameTag = player.name; } catch {} }
     stripWornCuffs(player);
   }, 40);
@@ -2520,7 +2563,7 @@ function tickCaptives() {
 
 function tickPrompts() {
   for (const p of world.getAllPlayers()) {
-    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || stuns.has(p.id) || inPursuit(p.id)) continue;
+    if (arrests.has(p.id) || workerOf.has(p.id) || captives.has(p.id) || shackled.has(p.id) || stuns.has(p.id) || inPursuit(p.id)) continue;
     const held = mainHand(p);
     if (!held) continue;
     if (isStealGlove(held)) {
@@ -2559,7 +2602,7 @@ function tickPrompts() {
     }
     if (isTool(held)) {
       const tt = aimedPlayer(p);
-      if (tt && captives.has(tt.id) && !works.has(tt.id)) {
+      if (tt && cuffRec(tt.id) && !works.has(tt.id)) {
         actionbar(p, held.typeId === PICK_ID ? `§e[กด คลิกซ้าย/ขวา] พังกุญแจมือของ §f${tt.name}` : `§e[กด คลิกซ้าย/ขวา] ซ่อมกุญแจมือของ §f${tt.name}`);
       }
       continue;
