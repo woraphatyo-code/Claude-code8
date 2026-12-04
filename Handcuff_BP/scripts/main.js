@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v90";
+const VERSION = "v91";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -1038,8 +1038,8 @@ function cuffTop(c) {
   const r = updateBodyYaw(c) * Math.PI / 180; // ทิศลำตัว
   const fx = -Math.sin(r), fz = Math.cos(r);
   const sn = !!c.isSneaking;
-  // กุญแจที่ถืออยู่มือซ้าย: ห่างตัวไปทางซ้าย ~0.35 และยื่นไปข้างหน้า ~0.25
-  return { x: l.x + fz * 0.35 + fx * 0.25, y: l.y + (sn ? 0.72 : 0.88), z: l.z - fx * 0.35 + fz * 0.25 };
+  // วงกุญแจติดแขนซ้าย: ห่างจากกลางตัวไปทางซ้าย 6px (0.375) ไม่ยื่นหน้า-หลัง สูง ~0.95 (ตรงกับโมเดล)
+  return { x: l.x + fz * 0.375, y: l.y + (sn ? 0.8 : 0.95), z: l.z - fx * 0.375 };
 }
 function wornMarker() {
   const m = new ItemStack(SHACKLE_WORN, 1);
