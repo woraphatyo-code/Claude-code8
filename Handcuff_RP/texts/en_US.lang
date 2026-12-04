@@ -62,3 +62,7 @@ item.cuff:worn_cuffs_chest.name=Handcuffs (worn)
 entity.cuff:search_box.name=Search Box
 item.cuff:steal_gloves=Stealing Gloves
 item.cuff:steal_gloves.name=Stealing Gloves
+item.cuff:shackle=Chain Cuff (single)
+item.cuff:shackle.name=Chain Cuff (single)
+item.cuff:shackle_worn=Chain Cuff (locked on left hand)
+item.cuff:shackle_worn.name=Chain Cuff (locked on left hand)

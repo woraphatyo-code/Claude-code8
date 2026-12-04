@@ -62,3 +62,7 @@ item.cuff:worn_cuffs_chest.name=กุญแจมือ (สวมอยู่)
 entity.cuff:search_box.name=กล่องค้นตัว
 item.cuff:steal_gloves=ถุงมือขโมย
 item.cuff:steal_gloves.name=ถุงมือขโมย
+item.cuff:shackle=กุญแจมือล่ามโซ่ (ข้างเดียว)
+item.cuff:shackle.name=กุญแจมือล่ามโซ่ (ข้างเดียว)
+item.cuff:shackle_worn=กุญแจมือล่ามโซ่ที่ล็อกมือซ้ายอยู่
+item.cuff:shackle_worn.name=กุญแจมือล่ามโซ่ที่ล็อกมือซ้ายอยู่

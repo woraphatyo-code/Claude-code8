@@ -1,0 +1,14 @@
+{
+  "format_version": "1.20.10",
+  "minecraft:recipe_shaped": {
+    "description": { "identifier": "cuff:shackle_recipe" },
+    "tags": ["crafting_table"],
+    "pattern": ["INI", "N O"],
+    "key": {
+      "I": { "item": "minecraft:iron_ingot" },
+      "N": { "item": "minecraft:iron_nugget" },
+      "O": { "item": "minecraft:orange_dye" }
+    },
+    "result": { "item": "cuff:shackle" }
+  }
+}

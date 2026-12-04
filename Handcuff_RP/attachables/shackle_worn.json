@@ -1,0 +1,12 @@
+{
+  "format_version": "1.8.0",
+  "minecraft:attachable": {
+    "description": {
+      "identifier": "cuff:shackle_worn",
+      "materials": { "default": "entity_alpha", "enchanted": "entity_alpha" },
+      "textures": { "default": "textures/models/armor/shackle_ring", "enchanted": "textures/misc/enchanted_actor_glint" },
+      "geometry": { "default": "geometry.cuff.shackle_ring" },
+      "render_controllers": [ "controller.render.item_default" ]
+    }
+  }
+}

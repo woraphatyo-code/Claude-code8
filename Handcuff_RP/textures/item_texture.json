@@ -79,6 +79,9 @@
     },
     "cuff_steal_gloves": {
       "textures": "textures/items/steal_gloves"
+    },
+    "cuff_shackle": {
+      "textures": "textures/items/shackle"
     }
   }
 }
