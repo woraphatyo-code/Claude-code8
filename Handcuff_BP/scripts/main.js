@@ -3,7 +3,7 @@ import { ActionFormData, ModalFormData, FormCancelationReason, uiManager } from 
 import * as Pick from "./pickLogic.js";
 import { ICONS } from "./icons.js";
 
-const VERSION = "v83";
+const VERSION = "v84";
 const WATERMARK = "Paul99oK"; // ลายน้ำผู้สร้าง
 
 // ===================== ตั้งค่า (แก้ตรงนี้ได้) =====================
@@ -2039,8 +2039,13 @@ system.runTimeout(() => {
 }, 10);
 /** ออกเกมใกล้กัน: ใช้ตัดสินกรณีออกพร้อมกัน */
 const leaveLimbo = [];
+/** playerId -> tick ที่ตายล่าสุด (กันอีเวนต์ออกเกมที่เด้งมาตอนตายถูกเข้าใจว่าออกเกมจริง) */
+const recentDeath = new Map();
 function pursuitLeave(id) {
   const now = system.currentTick;
+  { const dt = recentDeath.get(id); if (dt !== undefined && now - dt < 100) return; }
+  { const q0 = pursuits.get(id); if (q0 && q0.resolving) return; }
+  for (const q1 of pursuits.values()) if (q1.victimId === id && q1.resolving) return;
   for (let i = leaveLimbo.length - 1; i >= 0; i--) {
     const lb = leaveLimbo[i];
     if (now - lb.tick > 20) { leaveLimbo.splice(i, 1); continue; }
@@ -2071,6 +2076,7 @@ function pursuitLeave(id) {
 }
 /** ตายระหว่างไล่ล่า: โจรตาย → เหยื่อได้ของคืน / เหยื่อตาย → โจรได้ / ตายคู่ → ของตกพื้น ไม่คืน */
 function pursuitDeath(dead) {
+  recentDeath.set(dead.id, system.currentTick);
   for (const [tid, pu] of [...pursuits]) {
     const role = tid === dead.id ? "thief" : pu.victimId === dead.id ? "victim" : undefined;
     if (!role) continue;
@@ -2474,6 +2480,10 @@ safeSub(world.afterEvents, "entityDie", ({ deadEntity }) => {
   cancelArrest(deadEntity.id, "ผู้เล่นตาย");
   dropWorksOf(deadEntity.id);
   endStun(deadEntity.id, true);
+  for (const [sid, th] of [...thefts]) { // ตายระหว่างขโมย: ยกเลิกการขโมย (ไม่เข้าสู่การไล่ล่า)
+    if (sid !== deadEntity.id && th.targetId !== deadEntity.id) continue;
+    if (th.phase === "wait") thefts.delete(sid); else finishSteal(sid, "left");
+  }
   pursuitDeath(deadEntity);
   if (shackled.has(deadEntity.id)) unshackle(deadEntity.id, undefined, true);
   if (captives.has(deadEntity.id)) release(deadEntity.id, undefined);
