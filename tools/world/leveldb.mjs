@@ -72,7 +72,7 @@ export class TableWriter {
   write(b) { writeSync(this.fd, b); this.off += b.length; }
   writeBlock(raw, compress) {
     let body = raw, type = 0;
-    if (compress) { const c = deflateRawSync(raw, { level: 6 }); if (c.length < raw.length - raw.length / 8) { body = c; type = 4; } }
+    if (compress) { const c = deflateRawSync(raw, { level: 9, memLevel: 9 }); if (c.length < raw.length - raw.length / 8) { body = c; type = 4; } }
     const handle = Buffer.concat([varint(this.off), varint(body.length)]);
     const trailer = Buffer.alloc(5);
     trailer[0] = type;
@@ -86,7 +86,7 @@ export class TableWriter {
     this.lastKey = k;
     this.data.add(k, v);
     this.entries++;
-    if (this.data.size >= 256 * 1024) this.flush();
+    if (this.data.size >= 2 * 1024 * 1024) this.flush();
   }
   flush() {
     if (!this.data.parts.length) return;
