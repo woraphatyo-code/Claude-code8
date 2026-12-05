@@ -1,7 +1,10 @@
 // อาคารและสิ่งก่อสร้างทั้งหมด (พิกัดแผนที่, y สัมพัทธ์ระดับพื้น)
 import { BL } from "./blocks.js";
 import { Frame } from "./builder.js";
+import { watVariant, lobby2, residentialFloor, officeFloor2, mall, houseBlock } from "./detail.js";
+import { landmark2 } from "./landmarks2.js";
 
+const S2 = (n) => "minecraft:" + n;
 const PASTEL = ["white", "light_gray", "yellow", "light_blue", "pink", "lime", "orange", "cyan"];
 const SIGN = ["red", "blue", "green", "yellow", "orange", "purple", "white", "black"];
 
@@ -128,6 +131,8 @@ const STYLES = {
   cyan: { glass: BL.cyanGlass, frame: BL.sQuartz, band: BL.sQuartz },
   condo: { glass: BL.glass, frame: BL.white, band: BL.white, condo: true },
   condo2: { glass: BL.blueGlass, frame: BL.conc("light_gray"), band: BL.whiteT, condo: true },
+  hotel: { glass: BL.brownGlass, frame: BL.sandstone, band: BL.sandstone, hotel: true },
+  hotel2: { glass: BL.cyanGlass, frame: BL.white, band: BL.terra("white"), hotel: true },
 };
 
 export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0) {
@@ -168,13 +173,23 @@ export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0) {
       B.fill(x1 + 2, y + 3, z1 + 2, x2 - 2, y + 3, z1 + 2, BL.seaLantern);
       B.fill(x1 + 2, y + 3, z2 - 2, x2 - 2, y + 3, z2 - 2, BL.seaLantern);
     }
-    if (k === 0) {
-      lobby(B, x1, z1, x2, z2, y, face, cx, cz);
+    if (k === 0 && yb === 0) {
+      if (wide) lobby2(B, x1, z1, x2, z2, y, face, cx, cz, rnd);
+      else lobby(B, x1, z1, x2, z2, y, face, cx, cz);
       continue;
     }
-    if (!wide) continue;
-    if (S.condo) condoFloor(B, x1, z1, x2, z2, y, cx, cz, rnd);
-    else officeFloor(B, x1, z1, x2, z2, y, cx, cz, rnd);
+    if (!wide) {
+      condoFloor(B, x1, z1, x2, z2, y, cx, cz, rnd);
+      continue;
+    }
+    if (S.condo || S.hotel) residentialFloor(B, x1, z1, x2, z2, y, cx, cz, rnd, !!S.hotel);
+    else officeFloor2(B, x1, z1, x2, z2, y, cx, cz, rnd, k);
+    // วางแกนบันได/ลิฟต์ซ้ำ เผื่อของตกแต่งทับ
+    B.walls(cx - 2, y, cz - 2, cx + 2, y + 2, cz + 2, BL.concrete);
+    B.fill(cx - 1, y, cz - 1, cx + 1, y + 2, cz + 1, BL.air);
+    B.fill(cx - 1, y - 1, cz + 1, cx - 1, y + 2, cz + 1, BL.ladder(2));
+    B.fill(cx + 1, y, cz - 1, cx + 1, y + 2, cz - 1, BL.iron);
+    B.fill(cx, y, cz - 2, cx, y + 1, cz - 2, BL.air);
     // ระเบียง (คอนโด)
     if (S.condo && k % 1 === 0) {
       B.fill(x1 + 1, y - 1, z1 - 1, x2 - 1, y - 1, z1 - 1, S.band);
@@ -261,18 +276,11 @@ function officeFloor(B, x1, z1, x2, z2, y, cx, cz, rnd) {
 
 // อาคารแบบมีโพเดียม (ห้าง + ตึกสูง)
 export function podiumTower(B, x1, z1, x2, z2, floors, style, face, rnd) {
-  const pf = 4;
-  tower(B, x1, z1, x2, z2, pf, "cyan", face, rnd);
-  // ทำพื้นที่ภายในโพเดียมเป็นห้าง: ร้านเล็กๆ
-  for (let k = 1; k < pf; k++) {
-    const y = 4 * k;
-    for (let x = x1 + 2; x <= x2 - 6; x += 6) {
-      B.fill(x, y, z1 + 2, x + 4, y + 2, z1 + 2, BL.glass);
-      B.set(x + 2, y, z1 + 3, rnd.pick([BL.barrel, BL.bookshelf, BL.cake, BL.pot]));
-    }
-  }
-  const ins = 4;
-  tower(B, x1 + ins, z1 + ins, x2 - ins, z2 - ins, floors - pf, style, face, rnd, 4 * pf);
+  // โพเดียมเป็นห้าง 3 ชั้น (ชั้นละ 6) แล้วตั้งตึกสูงบนหลังคา
+  const pf = 3;
+  mall(B, x1, z1, x2, z2, pf, { rnd, doors: [face], cinema: x2 - x1 > 40, glass: rnd.pick([BL.cyanGlass, BL.blueGlass, BL.glass]) });
+  const ins = Math.max(4, Math.floor((x2 - x1) / 5));
+  tower(B, x1 + ins, z1 + ins, x2 - ins, z2 - ins, Math.max(4, floors - 4), style, face, rnd, 6 * pf);
 }
 
 // ====================== วัด ======================
@@ -404,24 +412,9 @@ export function prang(B, cx, cz, H, S, y0 = 0) {
   return y + 7;
 }
 
-// วัดในซอย (ขนาดประมาณ 29x29)
+// วัดในซอย (ขนาดประมาณ 29x29) — มีหลายแบบ ดู detail.js
 export function wat(B, x1, z1, x2, z2, rnd) {
-  B.fill(x1, -1, z1, x2, -1, z2, BL.tile);
-  B.fill(x1, 0, z1, x2, 0, z2, BL.air);
-  B.walls(x1, 0, z1, x2, 2, z2, BL.white);
-  B.walls(x1, 3, z1, x2, 3, z2, BL.orangeT);
-  const cx = (x1 + x2) >> 1, cz = (z1 + z2) >> 1;
-  B.fill(cx - 2, 0, z1, cx + 2, 3, z1, BL.air); // ประตูวัด
-  B.fill(cx - 2, 0, z2, cx + 2, 3, z2, BL.air);
-  B.fill(cx - 3, 4, z1, cx - 3, 6, z1, BL.gold); B.fill(cx + 3, 4, z1, cx + 3, 6, z1, BL.gold);
-  ubosot(B, cx - 4, cz, 9, 17, "z", { h: 6 });
-  chedi(B, x2 - 6, z1 + 6, 3);
-  // ต้นโพธิ์ + ศาลา
-  tree(B, x2 - 5, z2 - 5, 6, BL.oakLeaves);
-  B.fill(x2 - 7, 0, cz - 1, x2 - 3, 0, cz + 1, BL.teak);
-  for (const [a, b] of [[-7, -1], [-3, -1], [-7, 1], [-3, 1]]) B.fill(x2 + a, 1, cz + b, x2 + a, 3, cz + b, BL.darkFence);
-  thaiRoof(B, "x", x2 - 8, cz - 2, x2 - 2, cz + 2, 4);
-  B.set(x2 - 5, 3, cz, BL.lantern);
+  watVariant(B, x1, z1, x2, z2, rnd);
 }
 
 // ====================== ตลาด / ร้านค้า / บ้าน ======================
@@ -480,8 +473,9 @@ export function thaiHouse(B, x1, z1, x2, z2, rnd) {
   B.fill(((x1 + x2) >> 1) - 1, 0, z1, ((x1 + x2) >> 1) + 1, 1, z1, BL.air);
   const hx1 = x1 + 3, hz1 = z1 + 3, hx2 = x2 - 3, hz2 = Math.min(z2 - 3, z1 + 11);
   for (let x = hx1; x <= hx2; x += Math.max(1, hx2 - hx1)) for (let z = hz1; z <= hz2; z += Math.max(1, hz2 - hz1)) B.fill(x, 0, z, x, 2, z, BL.log);
-  B.fill(hx1, 3, hz1, hx2, 3, hz2, BL.teak);
-  B.walls(hx1, 4, hz1, hx2, 6, hz2, BL.teak);
+  const wood = rnd.pick([BL.teak, BL.darkPlanks, BL.planks, S2("jungle_planks"), S2("acacia_planks")]);
+  B.fill(hx1, 3, hz1, hx2, 3, hz2, wood);
+  B.walls(hx1, 4, hz1, hx2, 6, hz2, wood);
   B.fill(hx1 + 2, 5, hz1, hx1 + 3, 5, hz1, BL.pane);
   B.fill(hx2 - 3, 5, hz1, hx2 - 2, 5, hz1, BL.pane);
   B.fill(hx1, 4, hz1 + 3, hx1, 5, hz1 + 3, BL.air);
@@ -490,7 +484,8 @@ export function thaiHouse(B, x1, z1, x2, z2, rnd) {
   B.set(hx1 + 1, 4, hz2 - 1, BL.bed(0, true));
   B.set(hx2 - 1, 4, hz2 - 1, BL.chest);
   B.set(hx2 - 1, 6, hz1 + 2, BL.lantern);
-  thaiRoof(B, "x", hx1 - 1, hz1 - 1, hx2 + 1, hz2 + 1, 7, { main: BL.darkPlanks, edge: BL.brownT });
+  const rf = rnd.pick([[BL.darkPlanks, BL.brownT], [BL.redT, BL.brownT], [BL.terra("gray"), BL.darkPlanks], [BL.orangeT, BL.redT], [BL.terra("brown"), BL.darkPlanks]]);
+  thaiRoof(B, rnd() < 0.5 ? "x" : "z", hx1 - 1, hz1 - 1, hx2 + 1, hz2 + 1, 7, { main: rf[0], edge: rf[1] });
   // สวน: มะม่วง กล้วย บ่อน้ำ ศาลพระภูมิ
   tree(B, x2 - 2, z2 - 2, 5);
   if (z2 - z1 > 18) {
@@ -513,34 +508,6 @@ export function palm(B, x, z, h = 7) {
   B.set(x, h + 1, z, BL.leaves);
   B.set(x - 3, h - 1, z, BL.leaves); B.set(x + 3, h - 1, z, BL.leaves);
   B.set(x, h - 1, z - 3, BL.leaves); B.set(x, h - 1, z + 3, BL.leaves);
-}
-
-// ====================== รถ (แท็กซี่/ตุ๊กตุ๊ก/รถเมล์) ======================
-export function car(B, x, z, alongX, rnd) {
-  const kind = rnd();
-  const [lx, lz] = alongX ? [3, 1] : [1, 3];
-  if (kind < 0.18) {
-    // ตุ๊กตุ๊ก
-    const c = rnd.pick(["blue", "green", "red"]);
-    const [ax, az] = alongX ? [2, 1] : [1, 2];
-    B.fill(x, 0, z, x + ax, 0, z + az, BL.conc(c));
-    B.fill(x, 2, z, x + ax, 2, z + az, BL.conc(c));
-    B.fill(x, 1, z, x, 1, z, BL.conc("black"));
-    return;
-  }
-  if (kind < 0.25) {
-    // รถเมล์
-    const [bx, bz] = alongX ? [10, 2] : [2, 10];
-    B.fill(x, 0, z, x + bx, 2, z + bz, BL.conc(rnd.pick(["red", "blue", "white", "orange"])));
-    B.fill(x, 1, z, x + bx, 1, z + bz, BL.darkGlass);
-    B.fill(x + (alongX ? 1 : 0), 0, z + (alongX ? 0 : 1), x + bx - (alongX ? 1 : 0), 0, z + bz - (alongX ? 0 : 1), BL.conc("white"));
-    return;
-  }
-  const col = kind < 0.45 ? "pink" : kind < 0.6 ? "lime" : rnd.pick(["white", "black", "gray", "light_gray", "red", "blue"]);
-  B.fill(x, 0, z, x + lx, 0, z + lz, BL.conc(col));
-  const [cx1, cz1, cx2, cz2] = alongX ? [x + 1, z, x + 2, z + 1] : [x, z + 1, x + 1, z + 2];
-  B.fill(cx1, 1, cz1, cx2, 1, cz2, BL.darkGlass);
-  if (col === "pink" || col === "lime") B.set(cx1, 2, cz1, BL.conc("yellow")); // ป้ายแท็กซี่
 }
 
 // ====================== สถานที่สำคัญ ======================
@@ -593,6 +560,9 @@ export function landmark(B, lm) {
     }
     case "palace":
       palace(B, lm);
+      break;
+    default:
+      landmark2(B, lm);
       break;
     case "watarun": {
       B.fill(lm.bb[0], -1, lm.bb[1], lm.bb[2], -1, lm.bb[3], BL.tile);

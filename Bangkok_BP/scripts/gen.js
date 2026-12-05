@@ -3,6 +3,7 @@ import { cellContext, classify, density, isOldTown, SIDEWALK } from "./map.js";
 import { BL } from "./blocks.js";
 import { Builder, hash, rng } from "./builder.js";
 import * as St from "./structures.js";
+import { houseBlock, modernHouse } from "./detail.js";
 
 export const CELL = 64;
 const SOI = 6; // ซอย: lx/lz 0..5 (ทางเท้า 0 และ 5, ผิวถนน 1..4)
@@ -75,11 +76,6 @@ function roadLayers(c, L, f, bridge) {
     // ทางม้าลายใกล้สถานี BTS
     if (c.bts && c.bts.st && Math.abs(c.bts.along - c.bts.st.along) < 3 && Math.floor(a) % 2 === 0) b = BL.lineW;
     L.push([-1, -1, b]);
-    // ที่วางรถ (กลางเลน)
-    const lane = Math.round((a - 1.75) / 3.5);
-    if (lane >= 0 && Math.abs(a - (1.75 + lane * 3.5)) < 0.5 && a < hw - 1) {
-      f.car = { key: `${r.p.id}:${Math.floor(along / 45)}:${lane}:${Math.sign(off)}`, alongX: Math.abs(r.ux) > Math.abs(r.uz) };
-    }
     return;
   }
   // ทางเท้า
@@ -154,8 +150,6 @@ function soiLayers(c, lx, lz, L, f) {
   // โคมไฟติดเสา (ยื่นออกมาเหนือถนน)
   if (inX && lx === 1 && lz % 16 === 8) L.push([6, 6, BL.sodium]);
   if (inZ && lz === 1 && lx % 16 === 8) L.push([6, 6, BL.sodium]);
-  if (inX && lx === 2 && lz % 23 === 11) f.soicar = { alongX: false };
-  if (inZ && lz === 2 && lx % 23 === 11) f.soicar = { alongX: true };
 }
 
 function btsLayers(c, L) {
@@ -221,10 +215,8 @@ export function* genCell(cx, cz, yMin, yMax) {
       }
       if (f.lamp && !feats.has(f.lamp.key)) feats.set(f.lamp.key, { t: "lamp", x, z, ...f.lamp });
       if (f.tree && !feats.has(f.tree.key)) feats.set(f.tree.key, { t: "tree", x, z });
-      if (f.car && !feats.has(f.car.key)) feats.set(f.car.key, { t: "car", x, z, ...f.car });
       if (f.median) feats.set(`m${x},${z}`, { t: "median", x, z });
       if (f.ptree) feats.set(`p${x},${z}`, { t: "ptree", x, z });
-      if (f.soicar) feats.set(`s${x},${z}`, { t: "soicar", x, z, ...f.soicar });
     }
     flush(CELL - 1);
     if ((lz & 7) === 7) yield;
@@ -257,12 +249,6 @@ export function* genCell(cx, cz, yMin, yMax) {
       case "median":
         if (r() < 0.6) St.palm(B, ft.x, ft.z, 7);
         else B.fill(ft.x, 1, ft.z, ft.x, 1, ft.z, BL.leaves);
-        break;
-      case "car":
-        if (r() < 0.35) St.car(B, ft.x, ft.z, ft.alongX, r);
-        break;
-      case "soicar":
-        if (r() < 0.5) St.car(B, ft.x, ft.z, ft.alongX, r);
         break;
     }
   }
@@ -302,7 +288,7 @@ export function* genCell(cx, cz, yMin, yMax) {
           case "tower": {
             let floors = Math.round(6 + dens * 40 * (0.4 + r() * 0.8) + (dens > 0.7 ? 12 : 0));
             floors = Math.min(maxFloors, floors);
-            const style = r.pick(["glass", "office", "dark", "cyan", "condo", "condo2", "condo"]);
+            const style = r.pick(["glass", "office", "dark", "cyan", "condo", "condo2", "condo", "hotel", "hotel2"]);
             if (floors > 24 && r() < 0.35) St.podiumTower(B, qx1 + 1, qz1 + 1, qx2 - 1, qz2 - 1, floors, style, zFace, r);
             else St.tower(B, qx1 + 3, qz1 + 3, qx2 - 3, qz2 - 3, floors, style, zFace, r);
             break;
@@ -310,14 +296,13 @@ export function* genCell(cx, cz, yMin, yMax) {
           case "wat": St.wat(B, qx1, qz1, qx2, qz2, r); break;
           case "market": St.market(B, qx1, qz1, qx2, qz2, r); break;
           case "store": St.store(B, qx1, qz1, qx2, qz2, zFace, r); break;
-          case "house": St.thaiHouse(B, qx1 + 1, qz1 + 1, qx2 - 1, qz2 - 1, r); break;
+          case "house": houseBlock(B, qx1, qz1, qx2, qz2, r, St.thaiHouse); break;
           default: {
             St.shophouseRow(B, qx1, zFace === "N" ? qz1 : qz2, zFace, 29, r, { floors: old ? r.int(2, 4) : undefined });
             St.shophouseRow(B, xFace === "W" ? qx1 : qx2, qj === 0 ? qz1 + 13 : qz1, xFace, 16, r, { floors: old ? r.int(2, 4) : undefined });
             // หลังบ้าน: ต้นไม้ + รถ
             const yx = qi === 0 ? qx2 - 5 : qx1 + 5, yz = qj === 0 ? qz2 - 5 : qz1 + 5;
             St.tree(B, yx, yz, 5);
-            if (r() < 0.6) St.car(B, qi === 0 ? qx2 - 10 : qx1 + 8, qj === 0 ? qz2 - 4 : qz1 + 2, true, r);
           }
         }
       } else {
@@ -331,7 +316,8 @@ export function* genCell(cx, cz, yMin, yMax) {
             if (k < 0.6) {
               const face = sj === 0 ? "N" : "S";
               St.shophouseRow(B, sx1, face === "N" ? sz1 : sz2, face, 14, rr, { floors: old ? 3 : rr.int(3, 6) });
-            } else if (k < 0.8) St.thaiHouse(B, sx1, sz1, sx2, sz2, rr);
+            } else if (k < 0.7) St.thaiHouse(B, sx1, sz1, sx2, sz2, rr);
+            else if (k < 0.85) modernHouse(B, sx1, sz1, sx2, sz2, rr);
             else {
               St.tree(B, sx1 + 4, sz1 + 4, 6);
               St.tree(B, sx2 - 4, sz2 - 4, 5);

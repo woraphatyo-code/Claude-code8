@@ -2,7 +2,8 @@
 import json, sys, numpy as np, hashlib
 from PIL import Image
 d = json.load(open(sys.argv[1])); out = sys.argv[2]
-YMIN, YMAX = -8, 200
+CUT = sys.argv[3] if len(sys.argv) > 3 else None
+YMIN, YMAX = -8, 340
 x0, z0, W, D = d['x0'], d['z0'], d['w'], d['d']
 names = ['air']; idx = {'air': 0}
 G = np.zeros((W, YMAX - YMIN + 1, D), np.uint8)
@@ -24,6 +25,7 @@ def col(n):
     h = hashlib.md5(n.encode()).digest(); return (70+h[0]%150, 70+h[1]%150, 70+h[2]%150)
 pal = np.array([col(n) for n in names], np.float32)
 # isometric: sx = x - z, sy = (x + z)/2 - y ; depth = x + z + y (larger = closer to viewer)
+if CUT: G[:, :, int(CUT):] = 0  # ตัดครึ่งเพื่อดูข้างใน
 xs, ys, zs = np.nonzero(G)
 ids = G[xs, ys, zs]
 # เฉพาะบล็อกที่มีด้านโผล่ (มีอากาศข้างๆ)
