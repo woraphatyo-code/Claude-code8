@@ -9,7 +9,7 @@ const cfg = {
   radius: 2, // จำนวนส่วน (64 บล็อก) รอบตัวผู้เล่นที่จะสร้างในโหมดเดินเอง
   opsPerYield: 4,
   hud: true,
-  G: 2, // โหมดอัตโนมัติ: วาร์ปไปจุดกึ่งกลางกลุ่ม G×G ส่วน
+  G: 1, // โหมดอัตโนมัติ: วาร์ปไปทีละส่วน (64x64) ให้พื้นที่อยู่ใกล้ตัวผู้เล่นเสมอ
 };
 
 // ---------------- สถานะที่บันทึกในโลก ----------------
@@ -95,6 +95,11 @@ function pickNext() {
   return best;
 }
 
+// สถานะการทำงานล่าสุด (แสดงบนจอ/คำสั่ง bkk:debug)
+const status = { phase: "idle", k: "", n: 0, total: 0, since: Date.now(), waitK: "", waitSince: 0 };
+let lastError = "";
+let fillErrors = 0;
+
 function cellLoaded(dim, cx, cz) {
   const x = O.x + cx * CELL, z = O.z + cz * CELL;
   for (const [a, b] of [[0, 0], [CELL - 1, 0], [0, CELL - 1], [CELL - 1, CELL - 1], [32, 32]]) {
@@ -113,9 +118,11 @@ function* cellJob(it) {
   const hr = dim.heightRange;
   const g = genCell(it.cx, it.cz, hr.min + 1 - O.y, hr.max - 1 - O.y);
   let r;
+  Object.assign(status, { phase: "gen", k: it.k, n: 0, total: 0, since: Date.now() });
   while (!(r = g.next()).done) yield;
   const ops = r.value.ops;
   let n = 0;
+  Object.assign(status, { phase: "fill", total: ops.length });
   for (const [ax, ay, az, bx, by, bz, b] of ops) {
     const p = perm(b);
     if (p) {
@@ -123,12 +130,16 @@ function* cellJob(it) {
         dim.fillBlocks(new BlockVolume({ x: O.x + ax, y: O.y + ay, z: O.z + az }, { x: O.x + bx, y: O.y + by, z: O.z + bz }), p);
       } catch (e) {
         const msg = String(e && (e.name || e.message || e));
-        if (/nload|not loaded/.test(msg)) throw new Error("unloaded");
+        if (/nload|not loaded/i.test(msg)) throw new Error("unloaded");
+        fillErrors++;
+        lastError = msg.slice(0, 120);
       }
     }
-    if (++n % cfg.opsPerYield === 0) yield;
+    status.n = ++n;
+    if (n % cfg.opsPerYield === 0) yield;
   }
   markDone(it.cx, it.cz, true);
+  status.phase = "idle";
   built++;
   lastCellMs = Date.now() - t0;
   cellTimes.push(lastCellMs);
@@ -140,10 +151,15 @@ function startNext() {
   const it = pickNext();
   if (!it) return;
   const dim = overworld();
-  if (!cellLoaded(dim, it.cx, it.cz)) {
+  // ถ้ารอนานเกิน 20 วิ ลองวางบล็อกไปเลย (ถ้ายังไม่โหลดจริง fillBlocks จะ error แล้วรอต่อ)
+  const forceTry = status.waitK === it.k && Date.now() - status.waitSince > 20000 && it.tries % 100 === 0;
+  if (!forceTry && !cellLoaded(dim, it.cx, it.cz)) {
+    if (status.waitK !== it.k) { status.waitK = it.k; status.waitSince = Date.now(); }
+    status.phase = "wait";
     if (++it.tries > 600) queue.delete(it.k); // รอ chunk โหลดได้นานพอสมควร
     return;
   }
+  status.waitK = "";
   queue.delete(it.k);
   busy = it;
   const job = cellJob(it);
@@ -152,7 +168,11 @@ function startNext() {
       try {
         yield* job;
       } catch (e) {
-        if (String(e.message) !== "unloaded") console.warn(`[bkk] cell ${it.k}: ${e}`);
+        if (String(e.message) !== "unloaded") {
+          lastError = String(e).slice(0, 160);
+          console.warn(`[bkk] cell ${it.k}: ${e}`);
+        }
+        status.phase = "idle";
         it.tries++;
         if (it.tries < 50) queue.set(it.k, it);
       } finally {
@@ -244,7 +264,7 @@ function beginGroup(first) {
       const [gx, gz] = tourList[tour.idx];
       const x = O.x + gx * tour.G * CELL + (tour.G * CELL) / 2;
       const z = O.z + gz * tour.G * CELL + (tour.G * CELL) / 2;
-      tourTarget = { x: x + 0.5, y: O.y + 50, z: z + 0.5 };
+      tourTarget = { x: x + 0.5, y: O.y + 30, z: z + 0.5 };
       const pl = tourPlayer();
       if (pl) {
         if (first) cmd(pl, "gamemode spectator @s");
@@ -253,7 +273,7 @@ function beginGroup(first) {
       const dim = overworld();
       const x1 = O.x + gx * tour.G * CELL, z1 = O.z + gz * tour.G * CELL;
       cmd(dim, "tickingarea remove bkk_auto");
-      cmd(dim, `tickingarea add ${x1} ${O.y} ${z1} ${x1 + tour.G * CELL - 1} ${O.y} ${z1 + tour.G * CELL - 1} bkk_auto`);
+      cmd(dim, `tickingarea add ${x1 - 16} ${O.y} ${z1 - 16} ${x1 + tour.G * CELL + 15} ${O.y} ${z1 + tour.G * CELL + 15} bkk_auto true`);
       queue.clear();
       for (const [cx, cz] of pending) enqueue(cx, cz);
       tourWait = 0;
@@ -306,6 +326,10 @@ function tourTick() {
     if (Math.hypot(l.x - tourTarget.x, l.z - tourTarget.z) > 12) pl.teleport(tourTarget);
   }
   for (const [cx, cz] of cells) if (!isDone(cx, cz)) enqueue(cx, cz);
+  if (pl && status.phase === "wait" && status.waitK && Date.now() - status.waitSince > 15000 && tourTarget && tourTarget.y > O.y + 6) {
+    tourTarget = { ...tourTarget, y: O.y + 6 };
+    pl.teleport(tourTarget);
+  }
   if (++tourWait > 2400 && !busy) {
     // รอนานเกิน ~2 นาที (chunk ไม่โหลด) → ข้ามไปก่อน
     world.sendMessage("§c[กรุงเทพฯ] ส่วนนี้โหลดไม่ขึ้น ข้ามไปก่อน (สร้างทีหลังได้ด้วย bkk:regen)");
@@ -357,7 +381,14 @@ function hud() {
       st = remain ? `§eเหลือ §f${remain} §eส่วน` : "§a✔ รอบตัวสร้างเสร็จแล้ว (เหลือ 0)";
       if (remain === 0 && lastRemain > 0) pl.sendMessage("§a[กรุงเทพฯ] บริเวณรอบตัวสร้างเสร็จแล้ว!");
     } else st = "§cหยุดสร้าง";
-    pl.onScreenDisplay.setActionBar(`§b${near}${road ? " §f· " + road : ""}\n${st}`);
+    let s2 = "";
+    if (tour?.on || queue.size || busy) {
+      if (status.phase === "wait" && status.waitK) s2 = `§7กำลังรอเกมโหลดพื้นที่... ${Math.round((Date.now() - status.waitSince) / 1000)} วิ`;
+      else if (status.phase === "gen") s2 = `§7กำลังคำนวณส่วน ${status.k}...`;
+      else if (status.phase === "fill") s2 = `§7กำลังวางบล็อก ${Math.floor((status.n / Math.max(1, status.total)) * 100)}% (${status.n}/${status.total})`;
+      if (lastError) s2 += `\n§c${lastError}`;
+    }
+    pl.onScreenDisplay.setActionBar(`§b${near}${road ? " §f· " + road : ""}\n${st}${s2 ? "\n" + s2 : ""}`);
   }
   lastRemain = tour?.on ? -1 : queue.size + (busy ? 1 : 0);
 }
@@ -405,7 +436,7 @@ const HELP = [
   "§ebkk:auto 2 §f= สร้างพื้นที่ 2 กม. รอบตัว  §ebkk:auto สยาม 1 §f= รอบสยาม 1 กม.",
   "§ebkk:autostop §f= หยุดวาร์ป (เก็บความคืบหน้าไว้)",
   "§ebkk:start / bkk:stop §f= สร้างรอบตัวขณะเดินเอง / หยุด",
-  "§ebkk:tp <ย่าน> §f= วาร์ป  §ebkk:radius <1-5>  §ebkk:regen [r]  §ebkk:where  §ebkk:hud  §ebkk:reset",
+  "§ebkk:tp <ย่าน> §f= วาร์ป  §ebkk:radius <1-5>  §ebkk:regen [r]  §ebkk:where  §ebkk:hud  §ebkk:reset  §ebkk:debug",
 ];
 
 system.afterEvents.scriptEventReceive.subscribe((ev) => {
@@ -498,6 +529,16 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
       const mx = pl.location.x - O.x, mz = pl.location.z - O.z;
       const [la, lo] = toLL(mx, mz);
       say(pl, `§bพิกัดจริงประมาณ ${la.toFixed(5)}, ${lo.toFixed(5)} · ห่างอนุสาวรีย์ประชาธิปไตย ${Math.round(Math.hypot(mx, mz))} ม. · ส่วนละ ~${(avgCellSec() || 0).toFixed(1)} วินาที`);
+      break;
+    }
+    case "debug": {
+      const dim = overworld();
+      const l = pl ? pl.location : { x: 0, y: 0, z: 0 };
+      const pcx = O ? Math.floor((l.x - O.x) / CELL) : 0, pcz = O ? Math.floor((l.z - O.z) / CELL) : 0;
+      say(pl, `§b[debug] origin=${JSON.stringify(O)} on=${isOn()} tour=${tour ? `${tour.on ? "on" : "off"} idx=${tour.idx}/${tourList?.length} G=${tour.G}` : "none"}`);
+      say(pl, `§b[debug] คิว=${queue.size} busy=${busy?.k || "-"} phase=${status.phase} ${status.n}/${status.total} สร้างแล้วรอบนี้=${built} fillErrors=${fillErrors}`);
+      if (O) say(pl, `§b[debug] ตัวคุณอยู่ส่วน ${pcx},${pcz} โหลดแล้ว=${cellLoaded(dim, pcx, pcz)} สร้างแล้ว=${isDone(pcx, pcz)} โหมด=${pl ? safeMode(pl) : "-"}`);
+      say(pl, `§b[debug] error ล่าสุด: ${lastError || "-"}`);
       break;
     }
     case "hud":

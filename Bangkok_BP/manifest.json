@@ -4,7 +4,7 @@
     "name": "กรุงเทพมหานคร 1:1 (Bangkok 1:1)",
     "description": "สร้างกรุงเทพฯ สเกลจริงอัตโนมัติรอบตัวผู้เล่น: ถนน BTS แม่น้ำ วัด ตึก พร้อมตกแต่งภายใน",
     "uuid": "31155bfa-ef16-42a2-bd1c-bab5e9f76486",
-    "version": [1, 1, 1],
+    "version": [1, 1, 2],
     "min_engine_version": [1, 21, 120]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "bf1ce84d-73a8-4307-b515-027f6b6800ec",
-      "version": [1, 1, 1],
+      "version": [1, 1, 2],
       "entry": "scripts/main.js"
     }
   ],
