@@ -23,7 +23,16 @@ tab = {'water':(50,100,210),'grass_block':(95,160,70),'gray_concrete':(75,75,80)
 def col(n):
     if n in tab: return tab[n]
     h = hashlib.md5(n.encode()).digest(); return (70+h[0]%150, 70+h[1]%150, 70+h[2]%150)
-pal = np.array([col(n) for n in names], np.float32)
+import os
+NIGHT = os.environ.get('NIGHT')
+EMIT = {'sea_lantern':(230,245,255),'ochre_froglight':(255,210,120),'verdant_froglight':(170,255,170),'pearlescent_froglight':(255,200,255),
+ 'shroomlight':(255,170,90),'glowstone':(255,220,140),'lantern':(255,200,110),'redstone_lamp':(255,190,110),'end_rod':(255,255,240)}
+def ncol(n):
+    if n in EMIT: return EMIT[n]
+    if n.startswith('light_block') or n.startswith('daylight_detector'): return (40,40,50)
+    c = col(n); return tuple(int(v*0.22) for v in c)
+pal = np.array([(ncol(n) if NIGHT else col(n)) for n in names], np.float32)
+skip = {i for i, n in enumerate(names) if n.startswith('light_block')}
 # isometric: sx = x - z, sy = (x + z)/2 - y ; depth = x + z + y (larger = closer to viewer)
 if CUT: G[:, :, int(CUT):] = 0  # ตัดครึ่งเพื่อดูข้างใน
 xs, ys, zs = np.nonzero(G)
@@ -36,10 +45,11 @@ S = 3
 sx = ((xs - zs) * S).astype(int); sy = (((xs + zs) * S) // 2 - ys * S).astype(int)
 sx -= sx.min(); sy -= sy.min()
 Wi, Hi = sx.max() + 2*S, sy.max() + 2*S
-img = np.full((Hi, Wi, 3), 235, np.float32); zb = np.full((Hi, Wi), -1e9)
+img = np.full((Hi, Wi, 3), 20 if NIGHT else 235, np.float32); zb = np.full((Hi, Wi), -1e9)
 order = np.argsort(xs + zs + ys)
 top = Gp[xs+1, ys+2, zs+1] == 0
 for i in order:
+    if ids[i] in skip: continue
     c = pal[ids[i]]
     x, y = sx[i], sy[i]
     img[y:y+S, x:x+2*S] = c * (1.0 if top[i] else 0.8)

@@ -2,6 +2,7 @@
 import { BL, S } from "./blocks.js";
 import { thaiRoof, chedi, prang, buddha, tree, palm, sala } from "./structures.js";
 import { rng } from "./builder.js";
+import { autoDoor, ambient, floodlights } from "./night.js";
 
 const stairs = (d) => S("oak_stairs", { weirdo_direction: d, upside_down_bit: false });
 const qStairs = (d) => S("quartz_stairs", { weirdo_direction: d, upside_down_bit: false });
@@ -29,6 +30,8 @@ export function hall(B, cx, cz, w, l, axis, o = {}) {
   const X = (a, b) => (AX ? cx + a : cx + b); // a = ตามแนวยาว, b = ตามแนวขวาง
   const Z = (a, b) => (AX ? cz + b : cz + a);
   const box = (a1, y1, b1, a2, y2, b2, k) => B.fill(X(a1, b1), y1, Z(a1, b1), X(a2, b2), y2, Z(a2, b2), k);
+  // ไฟส่องโบสถ์/วิหารตอนกลางคืน
+  if (!o.y0) floodlights(B, Math.min(X(-hl, -hw), X(hl, hw)), Math.min(Z(-hl, -hw), Z(hl, hw)), Math.max(X(-hl, -hw), X(hl, hw)), Math.max(Z(-hl, -hw), Z(hl, hw)), 4);
   const door = o.door || 1;
   const h = o.h || 7;
   const wall = o.wall || BL.white;
@@ -323,6 +326,17 @@ export function lobby2(B, x1, z1, x2, z2, y, face, cx, cz, r) {
   if (face === "S") B.fill(cx - doorW, y, z2, cx + doorW, y + 2, z2, BL.air);
   if (face === "W") B.fill(x1, y, cz - doorW, x1, y + 2, cz + doorW, BL.air);
   if (face === "E") B.fill(x2, y, cz - doorW, x2, y + 2, cz + doorW, BL.air);
+  // ประตูกระจก + ประตูอัตโนมัติ (แผ่นกด) ตรงกลาง
+  if (face === "N" || face === "S") {
+    const zz = face === "N" ? z1 : z2;
+    B.fill(cx - doorW, y, zz, cx + doorW, y + 2, zz, BL.glass);
+    autoDoor(B, cx - 1, y, zz, "x");
+    B.fill(cx - 1, y + 2, zz, cx, y + 2, zz, BL.glass);
+  } else {
+    const xx = face === "W" ? x1 : x2;
+    B.fill(xx, y, cz - doorW, xx, y + 2, cz + doorW, BL.glass);
+    autoDoor(B, xx, y, cz - 1, "z");
+  }
   B.fill(x1 + 1, y - 1, z1 + 1, x2 - 1, y - 1, z2 - 1, BL.sQuartz);
   B.fill(cx - 4, y - 1, cz - 6, cx + 4, y - 1, cz + 6, BL.terra("black")); // พรมหินแกรนิต
   // เคาน์เตอร์ รปภ./ต้อนรับ

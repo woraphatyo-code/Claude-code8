@@ -1,4 +1,5 @@
 // สร้างเมืองทีละ cell ขนาด 64x64 บล็อก (พิกัดแผนที่, 1 บล็อก = 1 เมตร)
+import * as StreetLife from "./street.js";
 import { cellContext, classify, density, isOldTown, SIDEWALK } from "./map.js";
 import { BL } from "./blocks.js";
 import { Builder, hash, rng } from "./builder.js";
@@ -148,8 +149,8 @@ function soiLayers(c, lx, lz, L, f) {
   }
   L.push([-1, -1, BL.road]);
   // โคมไฟติดเสา (ยื่นออกมาเหนือถนน)
-  if (inX && lx === 1 && lz % 16 === 8) L.push([6, 6, BL.sodium]);
-  if (inZ && lz === 1 && lx % 16 === 8) L.push([6, 6, BL.sodium]);
+  if (inX && lx === 1 && lz % 16 === 8) L.push([6, 6, BL.lamp], [7, 7, BL.nightSensor]);
+  if (inZ && lz === 1 && lx % 16 === 8) L.push([6, 6, BL.lamp], [7, 7, BL.nightSensor]);
 }
 
 function btsLayers(c, L) {
@@ -234,8 +235,15 @@ export function* genCell(cx, cz, yMin, yMax) {
         B.fill(ft.x, 0, ft.z, ft.x, 7, ft.z, BL.ironBars);
         B.set(ft.x, 8, ft.z, BL.iron);
         B.set(ft.x + ax, 8, ft.z + az, BL.ironBars);
-        B.set(ft.x + 2 * ax, 8, ft.z + 2 * az, BL.iron);
-        B.set(ft.x + 2 * ax, 7, ft.z + 2 * az, BL.sodium);
+        // หัวโคม = หลอดเรดสโตน + เซนเซอร์แสงกลับด้าน → ติดเองตอนค่ำ ดับตอนเช้า
+        B.set(ft.x + 2 * ax, 8, ft.z + 2 * az, BL.nightSensor);
+        B.set(ft.x + 2 * ax, 7, ft.z + 2 * az, BL.lamp);
+        B.set(ft.x, 1, ft.z, BL.light(7)); // แสงอ่อนๆ ที่โคนเสา (ทางเท้าไม่มืดสนิท)
+        // ริมทางเท้า: รถเข็นขายอาหาร / ป้ายรถเมล์
+        const sx = ft.x + Math.round(ft.ux * 6) - 2 * ax, sz = ft.z + Math.round(ft.uz * 6) - 2 * az;
+        const pick = r();
+        if (pick < 0.3) StreetLife.foodStall(B, sx, sz, r);
+        else if (pick < 0.42) StreetLife.busStop(B, sx, sz, Math.abs(ft.ux) > Math.abs(ft.uz));
         break;
       }
       case "tree":
@@ -288,9 +296,19 @@ export function* genCell(cx, cz, yMin, yMax) {
           case "tower": {
             let floors = Math.round(6 + dens * 40 * (0.4 + r() * 0.8) + (dens > 0.7 ? 12 : 0));
             floors = Math.min(maxFloors, floors);
-            const style = r.pick(["glass", "office", "dark", "cyan", "condo", "condo2", "condo", "hotel", "hotel2"]);
-            if (floors > 24 && r() < 0.35) St.podiumTower(B, qx1 + 1, qz1 + 1, qx2 - 1, qz2 - 1, floors, style, zFace, r);
-            else St.tower(B, qx1 + 3, qz1 + 3, qx2 - 3, qz2 - 3, floors, style, zFace, r);
+            const style = r.pick(["glass", "office", "dark", "cyan", "condo", "condo2", "condo", "hotel", "hotel2", "green", "gold", "black", "brick", "quartz"]);
+            const shape = r();
+            if (floors > 24 && shape < 0.3) St.podiumTower(B, qx1 + 1, qz1 + 1, qx2 - 1, qz2 - 1, floors, style, zFace, r);
+            else if (floors > 14 && shape < 0.45) {
+              // ตึกทรงกลม
+              St.roundTower(B, (qx1 + qx2) >> 1, (qz1 + qz2) >> 1, 11, floors, r.pick(["glass", "cyan", "office", "quartz"]), r);
+              St.tree(B, qx1 + 2, qz1 + 2, 5); St.tree(B, qx2 - 2, qz2 - 2, 5);
+            } else if (floors > 26 && shape < 0.65) {
+              // ตึกหดตัวเป็นขั้น (ดาดฟ้าล่างเป็นสวน/สระ)
+              const low = Math.floor(floors * (0.45 + r() * 0.25));
+              St.tower(B, qx1 + 3, qz1 + 3, qx2 - 3, qz2 - 3, low, style, zFace, r);
+              St.tower(B, qx1 + 6, qz1 + 6, qx2 - 6, qz2 - 6, floors - low, r() < 0.5 ? style : r.pick(["glass", "dark", "cyan"]), zFace, r, 4 * low, true);
+            } else St.tower(B, qx1 + 3, qz1 + 3, qx2 - 3, qz2 - 3, floors, style, zFace, r);
             break;
           }
           case "wat": St.wat(B, qx1, qz1, qx2, qz2, r); break;
@@ -298,6 +316,7 @@ export function* genCell(cx, cz, yMin, yMax) {
           case "store": St.store(B, qx1, qz1, qx2, qz2, zFace, r); break;
           case "house": houseBlock(B, qx1, qz1, qx2, qz2, r, St.thaiHouse); break;
           default: {
+            if (r() < 0.07) { StreetLife.nightMarket(B, qx1 + 1, qz1 + 1, qx2 - 1, qz2 - 1, r); break; }
             St.shophouseRow(B, qx1, zFace === "N" ? qz1 : qz2, zFace, 29, r, { floors: old ? r.int(2, 4) : undefined });
             St.shophouseRow(B, xFace === "W" ? qx1 : qx2, qj === 0 ? qz1 + 13 : qz1, xFace, 16, r, { floors: old ? r.int(2, 4) : undefined });
             // หลังบ้าน: ต้นไม้ + รถ
@@ -318,10 +337,8 @@ export function* genCell(cx, cz, yMin, yMax) {
               St.shophouseRow(B, sx1, face === "N" ? sz1 : sz2, face, 14, rr, { floors: old ? 3 : rr.int(3, 6) });
             } else if (k < 0.7) St.thaiHouse(B, sx1, sz1, sx2, sz2, rr);
             else if (k < 0.85) modernHouse(B, sx1, sz1, sx2, sz2, rr);
-            else {
-              St.tree(B, sx1 + 4, sz1 + 4, 6);
-              St.tree(B, sx2 - 4, sz2 - 4, 5);
-            }
+            else if (k < 0.92) StreetLife.pocketPark(B, sx1, sz1, sx2, sz2, rr);
+            else StreetLife.nightMarket(B, sx1, sz1, sx2, sz2, rr);
           }
         }
       }

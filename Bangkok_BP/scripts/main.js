@@ -10,7 +10,9 @@ const cfg = {
   radius: 2, // จำนวนส่วน (64 บล็อก) รอบตัวผู้เล่นที่จะสร้างในโหมดเดินเอง
   opsPerYield: 4,
   hud: true,
-  G: 1, // โหมดอัตโนมัติ: วาร์ปไปทีละส่วน (64x64) ให้พื้นที่อยู่ใกล้ตัวผู้เล่นเสมอ
+  slots: 4, // จำนวน "ชั้งโหลด" (tickingarea) ที่ใช้พร้อมกัน (เกมจำกัดรวม 10 อัน)
+  jobs: 2, // จำนวนส่วนที่สร้างพร้อมกัน
+  spacing: 6, // ระยะห่างขั้นต่ำระหว่างผู้ช่วยแต่ละคน (หน่วย: ส่วน = 64 บล็อก) ไม่ให้พื้นที่โหลดทับกัน
 };
 
 // ---------------- สถานะที่บันทึกในโลก ----------------
@@ -120,17 +122,18 @@ function cellLoaded(dim, cx, cz) {
   return true;
 }
 
-function* cellJob(it) {
+// สร้าง 1 ส่วน (ใช้ทั้งโหมดเดินเองและโหมดอัตโนมัติ) — st = ตัวเก็บความคืบหน้าของงานนี้
+function* cellJob(it, st = status) {
   const t0 = Date.now();
   const dim = overworld();
   const hr = dim.heightRange;
   const g = genCell(it.cx, it.cz, hr.min + 1 - O.y, hr.max - 1 - O.y);
   let r;
-  Object.assign(status, { phase: "gen", k: it.k, n: 0, total: 0, since: Date.now() });
+  Object.assign(st, { phase: "gen", k: it.k, n: 0, total: 0, since: Date.now() });
   while (!(r = g.next()).done) yield;
   const ops = r.value.ops;
   let n = 0;
-  Object.assign(status, { phase: "fill", total: ops.length });
+  Object.assign(st, { phase: "fill", total: ops.length });
   for (const [ax, ay, az, bx, by, bz, b] of ops) {
     const p = perm(b);
     if (p) {
@@ -143,28 +146,30 @@ function* cellJob(it) {
         lastError = msg.slice(0, 120);
       }
     }
-    status.n = ++n;
+    st.n = ++n;
     if (n % cfg.opsPerYield === 0) yield;
   }
   markDone(it.cx, it.cz, true);
-  status.phase = "idle";
+  st.phase = "done";
   built++;
   lastCellMs = Date.now() - t0;
   cellTimes.push(lastCellMs);
   if (cellTimes.length > 40) cellTimes.shift();
+  doneTimes.push(Date.now());
 }
+const doneTimes = []; // เวลาที่แต่ละส่วนเสร็จ (ไว้คำนวณความเร็วรวมของทุกคน)
 
+// ---------------- โหมดเดินเอง (bkk:start) ----------------
 function startNext() {
-  if (busy || !O || (!isOn() && !tour?.on)) return;
+  if (busy || !O || !isOn() || tour?.on) return;
   const it = pickNext();
   if (!it) return;
   const dim = overworld();
-  // ถ้ารอนานเกิน 20 วิ ลองวางบล็อกไปเลย (ถ้ายังไม่โหลดจริง fillBlocks จะ error แล้วรอต่อ)
   const forceTry = status.waitK === it.k && Date.now() - status.waitSince > 20000 && it.tries % 100 === 0;
   if (!forceTry && !cellLoaded(dim, it.cx, it.cz)) {
     if (status.waitK !== it.k) { status.waitK = it.k; status.waitSince = Date.now(); }
     status.phase = "wait";
-    if (++it.tries > 600) queue.delete(it.k); // รอ chunk โหลดได้นานพอสมควร
+    if (++it.tries > 600) queue.delete(it.k);
     return;
   }
   status.waitK = "";
@@ -191,49 +196,39 @@ function startNext() {
 }
 
 // ================================================================
-//   โหมดวาร์ปอัตโนมัติ: วาร์ปผู้เล่นไปทีละกลุ่ม G×G ส่วน เรียงเป็นเกลียวจากจุดเริ่ม
+//   โหมดอัตโนมัติแบบหลายตัวโหลด
+//   - "ชั้งโหลด" (tickingarea): เพิ่มชั้ง → รอโหลด → สร้าง → ลบชั้ง → ไปส่วนถัดไป วนไปเรื่อยๆ
+//   - ผู้เล่นทุกคนในเซิร์ฟช่วยโหลด: แต่ละคนได้พื้นที่ของตัวเอง ห่างกันพอที่พื้นที่โหลดจะไม่ทับกัน
 // ================================================================
-let tour; // {c1x,c1z,c2x,c2z, scx,scz, G, idx, total, done, on, player, mode}
-let tourList = null; // รายการกลุ่ม (คำนวณใหม่ได้เสมอจากพารามิเตอร์)
-let tourTarget = null; // {x,y,z} ตำแหน่งลอยตัว
-let tourWait = 0;
+let tour; // {c1x,c1z,c2x,c2z, scx,scz, total, done, ptr, on, label, modes, out}
+let tourList = null; // Int32Array [cx0,cz0,cx1,cz1,...] เรียงเป็นเกลียวจากจุดเริ่ม
+const loaders = new Map(); // id -> {id, kind:"player"|"tick", name, cell, st, since, building}
+const claimed = new Map(); // "cx,cz" -> loader id
+const skipped = new Set(); // ส่วนที่โหลดไม่ขึ้นหลายครั้ง (ข้ามไปก่อน)
+const failCount = new Map();
+let runningJobs = 0;
+let countingDone = false;
 
 const saveTour = () => setJSON("tour", tour);
 const inTour = (cx, cz) => tour && cx >= tour.c1x && cx <= tour.c2x && cz >= tour.c1z && cz <= tour.c2z;
 
 function buildTourList() {
-  const G = tour.G;
-  const gx1 = Math.floor(tour.c1x / G), gz1 = Math.floor(tour.c1z / G), gx2 = Math.floor(tour.c2x / G), gz2 = Math.floor(tour.c2z / G);
-  const sx = Math.min(gx2, Math.max(gx1, Math.floor(tour.scx / G))), sz = Math.min(gz2, Math.max(gz1, Math.floor(tour.scz / G)));
-  const list = [[sx, sz]];
-  const maxR = Math.max(sx - gx1, gx2 - sx, sz - gz1, gz2 - sz);
+  const { c1x, c1z, c2x, c2z } = tour;
+  const sx = Math.min(c2x, Math.max(c1x, tour.scx)), sz = Math.min(c2z, Math.max(c1z, tour.scz));
+  const out = new Int32Array(tour.total * 2);
+  let n = 0;
+  const push = (x, z) => { if (x >= c1x && x <= c2x && z >= c1z && z <= c2z) { out[n++] = x; out[n++] = z; } };
+  push(sx, sz);
+  const maxR = Math.max(sx - c1x, c2x - sx, sz - c1z, c2z - sz);
   for (let r = 1; r <= maxR; r++) {
-    // วนรอบวงแหวน r (เริ่มมุมบนซ้าย ตามเข็มนาฬิกา) ให้แต่ละกลุ่มติดกันเสมอ
-    const ring = [];
-    for (let x = sx - r; x < sx + r; x++) ring.push([x, sz - r]);
-    for (let z = sz - r; z < sz + r; z++) ring.push([sx + r, z]);
-    for (let x = sx + r; x > sx - r; x--) ring.push([x, sz + r]);
-    for (let z = sz + r; z > sz - r; z--) ring.push([sx - r, z]);
-    for (const [x, z] of ring) if (x >= gx1 && x <= gx2 && z >= gz1 && z <= gz2) list.push([x, z]);
+    for (let x = sx - r; x < sx + r; x++) push(x, sz - r);
+    for (let z = sz - r; z < sz + r; z++) push(sx + r, z);
+    for (let x = sx + r; x > sx - r; x--) push(x, sz + r);
+    for (let z = sz + r; z > sz - r; z--) push(sx - r, z);
   }
-  tourList = list;
+  tourList = out;
 }
-
-function groupCells(i) {
-  const [gx, gz] = tourList[i];
-  const out = [];
-  for (let dz = 0; dz < tour.G; dz++)
-    for (let dx = 0; dx < tour.G; dx++) {
-      const cx = gx * tour.G + dx, cz = gz * tour.G + dz;
-      if (inTour(cx, cz)) out.push([cx, cz]);
-    }
-  return out;
-}
-
-function tourPlayer() {
-  const pls = playersHere();
-  return pls.find((p) => p.id === tour.player) || pls[0];
-}
+const listLen = () => (tourList ? tourList.length >> 1 : 0);
 
 function cmd(src, c) {
   try {
@@ -241,17 +236,6 @@ function cmd(src, c) {
   } catch {
     return undefined;
   }
-}
-
-function startTour(c1x, c1z, c2x, c2z, scx, scz, pl, label) {
-  tour = {
-    c1x, c1z, c2x, c2z, scx, scz, G: cfg.G, idx: 0, before: 0, on: true, player: pl.id, label,
-    total: (c2x - c1x + 1) * (c2z - c1z + 1),
-    mode: safeMode(pl),
-  };
-  buildTourList();
-  saveTour();
-  beginGroup(true);
 }
 
 function safeMode(pl) {
@@ -262,99 +246,250 @@ function safeMode(pl) {
   }
 }
 
-// เริ่มกลุ่มใหม่: นับส่วนที่สร้างไว้แล้ว, วาร์ป, ตั้ง tickingarea, เข้าคิว
-function beginGroup(first) {
-  if (!tourList) buildTourList();
-  while (tour.idx < tourList.length) {
-    const cells = groupCells(tour.idx);
-    const pending = cells.filter(([cx, cz]) => !isDone(cx, cz));
-    if (pending.length) {
-      const [gx, gz] = tourList[tour.idx];
-      const x = O.x + gx * tour.G * CELL + (tour.G * CELL) / 2;
-      const z = O.z + gz * tour.G * CELL + (tour.G * CELL) / 2;
-      tourTarget = { x: x + 0.5, y: O.y + 30, z: z + 0.5 };
-      const pl = tourPlayer();
-      if (pl) {
-        if (first) cmd(pl, "gamemode spectator @s");
-        pl.teleport(tourTarget);
+const tickName = (i) => `bkk_t${i}`;
+const loaderR = (L) => (L.kind === "player" ? Math.max(1, cfg.spacing / 2) : 1); // รัศมีพื้นที่โหลด (หน่วย: ส่วน)
+
+function startTour(c1x, c1z, c2x, c2z, scx, scz, label) {
+  stopLoaders(false);
+  tour = { c1x, c1z, c2x, c2z, scx, scz, total: (c2x - c1x + 1) * (c2z - c1z + 1), done: 0, ptr: 0, on: true, label, modes: {}, out: {} };
+  buildTourList();
+  skipped.clear();
+  failCount.clear();
+  saveTour();
+  countDone();
+}
+
+// นับส่วนที่เสร็จแล้วทั้งหมดในพื้นที่ (ทำเป็นงานเบื้องหลัง ไม่ให้เกมค้าง)
+function countDone() {
+  countingDone = true;
+  system.runJob(
+    (function* () {
+      let d = 0;
+      const n = listLen();
+      for (let i = 0; i < n; i++) {
+        if (isDone(tourList[2 * i], tourList[2 * i + 1])) d++;
+        if (i % 500 === 499) yield;
       }
-      const dim = overworld();
-      const x1 = O.x + gx * tour.G * CELL, z1 = O.z + gz * tour.G * CELL;
-      cmd(dim, "tickingarea remove bkk_auto");
-      cmd(dim, `tickingarea add ${x1 - 16} ${O.y} ${z1 - 16} ${x1 + tour.G * CELL + 15} ${O.y} ${z1 + tour.G * CELL + 15} bkk_auto true`);
-      queue.clear();
-      for (const [cx, cz] of pending) enqueue(cx, cz);
-      tourWait = 0;
+      tour.done = d;
+      countingDone = false;
       saveTour();
-      return;
-    }
-    nextGroup();
+    })()
+  );
+}
+
+// ผู้เล่นคนนี้เป็นผู้ช่วยหรือไม่
+const helping = (pl) => tour?.on && !tour.out?.[pl.id];
+
+function addPlayerLoader(pl) {
+  if (!tour.modes[pl.id]) tour.modes[pl.id] = safeMode(pl);
+  cmd(pl, "gamemode spectator @s");
+  loaders.set(pl.id, { id: pl.id, kind: "player", name: pl.name, cell: null, st: { phase: "idle", n: 0, total: 0 }, since: 0, building: false });
+  saveTour();
+}
+
+function releasePlayer(pl, id) {
+  const L = loaders.get(id);
+  if (L) releaseCell(L);
+  loaders.delete(id);
+  if (pl) {
+    cmd(pl, `gamemode ${tour?.modes?.[id] || "creative"} @s`);
+    pl.teleport({ x: O.x + 24.5, y: O.y + 0.1, z: O.z + 0.5 });
   }
-  finishTour();
+}
+
+function releaseCell(L) {
+  if (L.cell) {
+    if (claimed.get(L.cell.k) === L.id) claimed.delete(L.cell.k);
+    if (L.kind === "tick") cmd(overworld(), `tickingarea remove ${L.name}`);
+  }
+  L.cell = null;
+  L.building = false;
+}
+
+function stopLoaders(restore = true) {
+  for (const L of [...loaders.values()]) {
+    if (L.kind === "tick") releaseCell(L);
+  }
+  for (let i = 0; i < 10; i++) cmd(overworld(), `tickingarea remove ${tickName(i)}`);
+  if (restore) {
+    for (const pl of playersHere()) if (loaders.has(pl.id)) releasePlayer(pl, pl.id);
+  }
+  loaders.clear();
+  claimed.clear();
+  runningJobs = 0;
+}
+
+// หาส่วนถัดไปให้ตัวโหลด L: ส่วนที่ยังไม่เสร็จ ไม่มีใครจอง และห่างจากพื้นที่โหลดของคนอื่นพอ
+function pickCell(L) {
+  const n = listLen();
+  while (tour.ptr < n && isDone(tourList[2 * tour.ptr], tourList[2 * tour.ptr + 1])) tour.ptr++;
+  const others = [];
+  for (const o of loaders.values()) if (o !== L && o.cell) others.push([o.cell.cx, o.cell.cz, loaderR(o)]);
+  // ผู้เล่นที่ไม่ได้ช่วย ก็ทำให้พื้นที่รอบตัวโหลดอยู่แล้ว
+  for (const pl of playersHere()) {
+    if (loaders.has(pl.id)) continue;
+    others.push([Math.floor((pl.location.x - O.x) / CELL), Math.floor((pl.location.z - O.z) / CELL), Math.max(1, cfg.spacing / 2)]);
+  }
+  const myR = loaderR(L);
+  let best = null, bestSlack = -Infinity, scanned = 0;
+  for (let i = tour.ptr; i < n && scanned < 4000; i++) {
+    const cx = tourList[2 * i], cz = tourList[2 * i + 1];
+    const k = cx + "," + cz;
+    if (claimed.has(k) || skipped.has(k) || isDone(cx, cz)) continue;
+    scanned++;
+    let slack = Infinity;
+    for (const [ox, oz, r] of others) slack = Math.min(slack, Math.max(Math.abs(ox - cx), Math.abs(oz - cz)) - (myR + r));
+    if (slack >= 0) return { cx, cz, k };
+    if (slack > bestSlack) { bestSlack = slack; best = { cx, cz, k }; }
+  }
+  return best; // ถ้าแยกพื้นที่ไม่ได้ (พื้นที่เล็ก/คนเยอะ) เอาที่ห่างที่สุด
+}
+
+function hoverPos(cell, low) {
+  return { x: O.x + cell.cx * CELL + 32.5, y: O.y + (low ? 6 : 30), z: O.z + cell.cz * CELL + 32.5 };
+}
+
+function assign(L) {
+  const c = pickCell(L);
+  if (!c) return false;
+  L.cell = c;
+  L.since = Date.now();
+  L.low = false;
+  L.st = { phase: "load", n: 0, total: 0 };
+  claimed.set(c.k, L.id);
+  if (L.kind === "tick") {
+    const x1 = O.x + c.cx * CELL, z1 = O.z + c.cz * CELL;
+    const r = cmd(overworld(), `tickingarea add ${x1} ${O.y} ${z1} ${x1 + CELL - 1} ${O.y} ${z1 + CELL - 1} ${L.name} true`);
+    if (r === undefined || r.successCount === 0) {
+      // เพิ่มชั้งไม่ได้ (เช่นชั้งเต็ม 10 อันแล้ว) → ปิดชั้งนี้
+      claimed.delete(c.k);
+      L.cell = null;
+      L.disabled = true;
+      lastError = `เพิ่มชั้ง ${L.name} ไม่ได้ (tickingarea เต็ม?)`;
+      return false;
+    }
+  } else {
+    const pl = playersHere().find((p) => p.id === L.id);
+    if (pl) pl.teleport(hoverPos(c, false));
+  }
+  return true;
+}
+
+function buildLoaderCell(L) {
+  const it = { ...L.cell, tries: 0 };
+  L.building = true;
+  runningJobs++;
+  L.st.phase = "gen";
+  system.runJob(
+    (function* () {
+      let ok = false;
+      try {
+        yield* cellJob(it, L.st);
+        ok = true;
+      } catch (e) {
+        if (String(e.message) !== "unloaded") {
+          lastError = String(e).slice(0, 160);
+          console.warn(`[bkk] cell ${it.k}: ${e}`);
+        }
+      } finally {
+        runningJobs--;
+        L.building = false;
+        if (ok) {
+          if (inTour(it.cx, it.cz)) tour.done++;
+        } else {
+          const f = (failCount.get(it.k) || 0) + 1;
+          failCount.set(it.k, f);
+          if (f >= 3) skipped.add(it.k);
+        }
+        // ลบชั้ง แล้วรอบถัดไปจะเพิ่มชั้งที่ส่วนใหม่
+        if (L.cell && L.cell.k === it.k) releaseCell(L);
+      }
+    })()
+  );
+}
+
+let saveTick = 0;
+function tourTick() {
+  if (!tour?.on || !O) return;
+  if (!tourList) buildTourList();
+  const dim = overworld();
+  const pls = playersHere();
+
+  // ผู้เล่น: เข้าร่วมอัตโนมัติ / ออกจากเกม
+  for (const pl of pls) if (helping(pl) && !loaders.has(pl.id)) addPlayerLoader(pl);
+  for (const L of [...loaders.values()]) {
+    if (L.kind !== "player") continue;
+    const pl = pls.find((p) => p.id === L.id);
+    if (!pl || !helping(pl)) {
+      if (!pl) { releaseCell(L); loaders.delete(L.id); } else releasePlayer(pl, L.id);
+    }
+  }
+  // ชั้งโหลด
+  for (let i = 0; i < 10; i++) {
+    const id = "t" + i;
+    if (i < cfg.slots && !loaders.has(id)) loaders.set(id, { id, kind: "tick", name: tickName(i), cell: null, st: { phase: "idle", n: 0, total: 0 } });
+    if (i >= cfg.slots && loaders.has(id)) { releaseCell(loaders.get(id)); loaders.delete(id); }
+  }
+
+  for (const L of loaders.values()) {
+    if (L.disabled) continue;
+    if (L.cell && !L.building && isDone(L.cell.cx, L.cell.cz)) releaseCell(L);
+    if (!L.cell) { assign(L); continue; }
+    if (L.building) continue;
+    const pl = L.kind === "player" ? pls.find((p) => p.id === L.id) : null;
+    if (pl) {
+      // ให้ลอยอยู่เหนือพื้นที่ของตัวเอง
+      const h = hoverPos(L.cell, L.low), l = pl.location;
+      if (Math.hypot(l.x - h.x, l.z - h.z) > 12 || Math.abs(l.y - h.y) > 20) pl.teleport(h);
+    }
+    if (cellLoaded(dim, L.cell.cx, L.cell.cz)) {
+      L.st.phase = "ready";
+      if (runningJobs < cfg.jobs) buildLoaderCell(L);
+      continue;
+    }
+    L.st.phase = "load";
+    const wait = Date.now() - L.since;
+    if (pl && wait > 15000 && !L.low) { L.low = true; pl.teleport(hoverPos(L.cell, true)); }
+    if (wait > 60000) {
+      // โหลดไม่ขึ้นเกิน 1 นาที: ปล่อยส่วนนี้ ลองใหม่ทีหลัง (3 ครั้งแล้วข้าม)
+      const k = L.cell.k;
+      const f = (failCount.get(k) || 0) + 1;
+      failCount.set(k, f);
+      if (f >= 3) { skipped.add(k); world.sendMessage(`§c[กรุงเทพฯ] ส่วน ${k} โหลดไม่ขึ้น ข้ามไปก่อน (สร้างทีหลังได้ด้วย bkk:regen)`); }
+      releaseCell(L);
+    }
+  }
+
+  // จบ: ไม่มีส่วนเหลือให้จอง และไม่มีงานค้าง
+  const busyAny = [...loaders.values()].some((L) => L.cell);
+  if (!busyAny && !countingDone && !pickCell({ id: "_", kind: "tick" })) {
+    if (skipped.size) {
+      world.sendMessage(`§e[กรุงเทพฯ] เหลือ ${skipped.size} ส่วนที่โหลดไม่ขึ้น จะลองใหม่อีกรอบ`);
+      skipped.clear();
+      failCount.clear();
+      tour.ptr = 0;
+    } else finishTour();
+  }
+  if (++saveTick % 20 === 0) saveTour();
 }
 
 function finishTour() {
-  const pl = tourPlayer();
-  cmd(overworld(), "tickingarea remove bkk_auto");
-  if (pl) {
-    cmd(pl, `gamemode ${tour.mode || "creative"} @s`);
-    pl.teleport({ x: O.x + 24.5, y: O.y + 0.1, z: O.z + 0.5 });
+  stopLoaders(true);
+  for (const pl of playersHere()) {
     try { pl.onScreenDisplay.setTitle("§aสร้างเสร็จแล้ว!", { subtitle: `§f${tour.total} ส่วน 100%`, fadeInDuration: 10, stayDuration: 100, fadeOutDuration: 20 }); } catch {}
   }
   world.sendMessage(`§a[กรุงเทพฯ] สร้างครบ ${tour.total} ส่วนแล้ว (เหลือ 0) — สำเร็จ!`);
+  tour.done = tour.total;
   tour.on = false;
   tour.finished = true;
   saveTour();
-  tourTarget = null;
 }
 
-function pauseTour(pl) {
+function pauseTour() {
   if (!tour || !tour.on) return;
+  stopLoaders(true);
   tour.on = false;
   saveTour();
-  queue.clear();
-  cmd(overworld(), "tickingarea remove bkk_auto");
-  if (pl) cmd(pl, `gamemode ${tour.mode || "creative"} @s`);
-  tourTarget = null;
-}
-
-function tourTick() {
-  if (!tour?.on || !O) return;
-  if (!tourList) { buildTourList(); beginGroup(true); return; }
-  const cells = groupCells(tour.idx);
-  if (cells.every(([cx, cz]) => isDone(cx, cz))) {
-    nextGroup();
-    beginGroup(false);
-    return;
-  }
-  // ให้ผู้เล่นลอยอยู่กับที่ และเติมคิวถ้าหลุด
-  const pl = tourPlayer();
-  if (pl && tourTarget) {
-    const l = pl.location;
-    if (Math.hypot(l.x - tourTarget.x, l.z - tourTarget.z) > 12) pl.teleport(tourTarget);
-  }
-  for (const [cx, cz] of cells) if (!isDone(cx, cz)) enqueue(cx, cz);
-  if (pl && status.phase === "wait" && status.waitK && Date.now() - status.waitSince > 15000 && tourTarget && tourTarget.y > O.y + 6) {
-    tourTarget = { ...tourTarget, y: O.y + 6 };
-    pl.teleport(tourTarget);
-  }
-  if (++tourWait > 2400 && !busy) {
-    // รอนานเกิน ~2 นาที (chunk ไม่โหลด) → ข้ามไปก่อน
-    world.sendMessage("§c[กรุงเทพฯ] ส่วนนี้โหลดไม่ขึ้น ข้ามไปก่อน (สร้างทีหลังได้ด้วย bkk:regen)");
-    nextGroup();
-    beginGroup(false);
-  }
-}
-
-// จำนวนส่วนที่เสร็จแล้ว = กลุ่มก่อนหน้าทั้งหมด + ส่วนที่เสร็จในกลุ่มปัจจุบัน
-function nextGroup() {
-  tour.before += groupCells(tour.idx).length;
-  tour.idx++;
-}
-function tourDone() {
-  if (!tourList) buildTourList();
-  if (tour.idx >= tourList.length) return tour.total;
-  return tour.before + groupCells(tour.idx).filter(([cx, cz]) => isDone(cx, cz)).length;
 }
 
 function fmtTime(sec) {
@@ -363,11 +498,42 @@ function fmtTime(sec) {
   return h ? `${h} ชม. ${m} นาที` : m ? `${m} นาที` : `${Math.round(sec)} วินาที`;
 }
 const avgCellSec = () => (cellTimes.length ? cellTimes.reduce((a, b) => a + b, 0) / cellTimes.length / 1000 : 0);
+// ความเร็วรวมจริง (ส่วน/วินาที) จากส่วนที่เสร็จใน 3 นาทีล่าสุด
+function rate() {
+  const now = Date.now();
+  while (doneTimes.length && now - doneTimes[0] > 180000) doneTimes.shift();
+  if (doneTimes.length < 2) return avgCellSec() ? 1 / avgCellSec() : 0;
+  return doneTimes.length / Math.max(10, (now - doneTimes[0]) / 1000);
+}
 
-// ---------------- HUD ----------------
+function placeOfCell(c) {
+  const { place, d } = nearestPlace(c.cx * CELL + 32, c.cz * CELL + 32);
+  return d < 600 ? place.name : `ใกล้${place.name}`;
+}
+function loaderLine(L) {
+  const s = L.st || {};
+  let what;
+  if (!L.cell) what = L.disabled ? "§cใช้ไม่ได้" : "§7ว่าง";
+  else if (L.building && s.phase === "fill") what = `§aสร้าง ${Math.floor((s.n / Math.max(1, s.total)) * 100)}%`;
+  else if (L.building) what = "§aคำนวณ";
+  else if (s.phase === "ready") what = "§eรอคิวสร้าง";
+  else what = `§7โหลด ${Math.round((Date.now() - L.since) / 1000)} วิ`;
+  return `${L.cell ? placeOfCell(L.cell) + " §8(" + L.cell.k + ")" : ""} ${what}`;
+}
+
+// ---------------- HUD (ข้อความเหนือหลอดเลเวล) ----------------
 let lastRemain = -1;
 function hud() {
   if (!O || !cfg.hud) return;
+  let teamLines = "";
+  if (tour?.on) {
+    const ps = [...loaders.values()].filter((L) => L.kind === "player");
+    const ts = [...loaders.values()].filter((L) => L.kind === "tick" && !L.disabled);
+    teamLines = `§bผู้ช่วย ${ps.length} คน §7· §bชั้งโหลด ${ts.filter((L) => L.cell).length}/${ts.length}`;
+    for (const L of ps.slice(0, 6)) teamLines += `\n§f${L.name}§7: ${loaderLine(L)}`;
+    if (ps.length > 6) teamLines += `\n§7และอีก ${ps.length - 6} คน`;
+    for (const L of ts) if (L.cell) teamLines += `\n§3ชั้ง ${L.name.slice(5)}§7: ${loaderLine(L)}`;
+  }
   for (const pl of playersHere()) {
     const mx = pl.location.x - O.x, mz = pl.location.z - O.z;
     const { place, d } = nearestPlace(mx, mz);
@@ -378,24 +544,22 @@ function hud() {
       if (n.d < rd) { rd = n.d; road = p.name; }
     }
     const near = d < 400 ? place.name : `ใกล้${place.name} ${Math.round(d)} ม.`;
-    let st;
+    let st, s2 = "";
     if (tour?.on) {
-      const dn = tourDone();
-      const remain = Math.max(0, tour.total - dn);
-      const pct = ((dn / tour.total) * 100).toFixed(1);
-      st = `§e⏩ วาร์ปอัตโนมัติ: เหลือ §f${remain} §eส่วน (${pct}%)` + (avgCellSec() ? ` §7≈ ${fmtTime(remain * avgCellSec())}` : "");
+      const remain = Math.max(0, tour.total - tour.done);
+      const pct = ((tour.done / tour.total) * 100).toFixed(1);
+      const rt = rate();
+      st = countingDone ? "§e⏩ อัตโนมัติ: กำลังนับส่วนที่สร้างแล้ว..." : `§e⏩ อัตโนมัติ: เหลือ §f${remain} §eส่วน (${pct}%)` + (rt ? ` §7≈ ${fmtTime(remain / rt)}` : "");
+      s2 = teamLines;
+      if (tour.out?.[pl.id]) s2 += "\n§7(คุณไม่ได้ช่วยอยู่ พิมพ์ bkk:join เพื่อช่วย)";
     } else if (isOn()) {
       const remain = queue.size + (busy ? 1 : 0);
       st = remain ? `§eเหลือ §f${remain} §eส่วน` : "§a✔ รอบตัวสร้างเสร็จแล้ว (เหลือ 0)";
       if (remain === 0 && lastRemain > 0) pl.sendMessage("§a[กรุงเทพฯ] บริเวณรอบตัวสร้างเสร็จแล้ว!");
-    } else st = "§cหยุดสร้าง";
-    let s2 = "";
-    if (tour?.on || queue.size || busy) {
       if (status.phase === "wait" && status.waitK) s2 = `§7กำลังรอเกมโหลดพื้นที่... ${Math.round((Date.now() - status.waitSince) / 1000)} วิ`;
-      else if (status.phase === "gen") s2 = `§7กำลังคำนวณส่วน ${status.k}...`;
-      else if (status.phase === "fill") s2 = `§7กำลังวางบล็อก ${Math.floor((status.n / Math.max(1, status.total)) * 100)}% (${status.n}/${status.total})`;
-      if (lastError) s2 += `\n§c${lastError}`;
-    }
+      else if (busy && status.phase === "fill") s2 = `§7กำลังวางบล็อก ${Math.floor((status.n / Math.max(1, status.total)) * 100)}%`;
+    } else st = "§cหยุดสร้าง";
+    if (lastError && (tour?.on || busy)) s2 += `\n§c${lastError}`;
     pl.onScreenDisplay.setActionBar(`§b${near}${road ? " §f· " + road : ""}\n${st}${s2 ? "\n" + s2 : ""}`);
   }
   lastRemain = tour?.on ? -1 : queue.size + (busy ? 1 : 0);
@@ -410,7 +574,12 @@ function init() {
       setJSON("origin", O);
     }
     tour = getJSON("tour");
+    if (tour && !tour.modes) tour = undefined; // ข้อมูลจากเวอร์ชันเก่า
     ready = true;
+    // ล้างชั้งที่ค้างจากรอบก่อน
+    const d = overworld();
+    for (let i = 0; i < 10; i++) cmd(d, `tickingarea remove ${tickName(i)}`);
+    cmd(d, "tickingarea remove bkk_auto");
   } catch (e) {
     // โลกยังไม่พร้อม ลองใหม่รอบถัดไป
   }
@@ -424,6 +593,10 @@ system.runInterval(() => {
 }, 20);
 system.runInterval(() => ready && tourTick(), 10);
 system.runInterval(() => ready && startNext(), 1);
+world.afterEvents.playerLeave?.subscribe((ev) => {
+  const L = loaders.get(ev.playerId);
+  if (L) { releaseCell(L); loaders.delete(ev.playerId); }
+});
 
 // ---------------- คำสั่ง /scriptevent ----------------
 function say(p, msg) {
@@ -446,7 +619,8 @@ const HELP = [
   "§b[กรุงเทพฯ 1:1] คำสั่ง (/scriptevent ...)",
   "§ebkk:auto §f= วาร์ปอัตโนมัติสร้างทั้งแผนที่ (ถ้าหยุดไว้จะทำต่อจากเดิม)",
   "§ebkk:auto 2 §f= สร้างพื้นที่ 2 กม. รอบตัว  §ebkk:auto สยาม 1 §f= รอบสยาม 1 กม.",
-  "§ebkk:autostop §f= หยุดวาร์ป (เก็บความคืบหน้าไว้)",
+  "§ebkk:autostop §f= หยุด (เก็บความคืบหน้าไว้)  §ebkk:leave / bkk:join §f= เลิกช่วย / กลับมาช่วยโหลด",
+  "§ebkk:slots <0-8> §f= จำนวนชั้งโหลด  §ebkk:jobs <1-4> §f= สร้างพร้อมกันกี่ส่วน  §ebkk:spacing <ส่วน> §f= ระยะห่างผู้ช่วย",
   "§ebkk:start / bkk:stop §f= สร้างรอบตัวขณะเดินเอง / หยุด",
   "§ebkk:tp <ย่าน> §f= วาร์ป  §ebkk:radius <1-5>  §ebkk:regen [r]  §ebkk:where  §ebkk:hud  §ebkk:reset  §ebkk:debug",
 ];
@@ -474,21 +648,19 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
       const parts = arg.split(/\s+/).filter(Boolean);
       if (!parts.length && tour && !tour.finished) {
         tour.on = true;
-        tour.player = pl.id;
-        tour.mode = safeMode(pl);
+        if (tour.out) delete tour.out[pl.id];
+        if (!tourList) buildTourList();
         saveTour();
-        buildTourList();
-        beginGroup(true);
-        say(pl, `§aทำต่อ: เหลือ ${tour.total - tourDone()} จาก ${tour.total} ส่วน`);
+        countDone();
+        say(pl, `§aทำต่อ: เหลือ ${tour.total - tour.done} จาก ${tour.total} ส่วน`);
         break;
       }
       let cxm, czm, km, label;
       const num = (s) => (s !== undefined && !isNaN(parseFloat(s)) ? parseFloat(s) : undefined);
       if (!parts.length || parts[0] === "ทั้งหมด" || parts[0] === "all") {
         const [a, b, cc, d] = MAP_BB;
-        const c1x = Math.floor(a / CELL), c1z = Math.floor(b / CELL), c2x = Math.floor(cc / CELL), c2z = Math.floor(d / CELL);
         const scx = Math.floor((pl.location.x - O.x) / CELL), scz = Math.floor((pl.location.z - O.z) / CELL);
-        startTour(c1x, c1z, c2x, c2z, scx, scz, pl, "ทั้งแผนที่");
+        startTour(Math.floor(a / CELL), Math.floor(b / CELL), Math.floor(cc / CELL), Math.floor(d / CELL), scx, scz, "ทั้งแผนที่");
       } else {
         if (num(parts[0]) !== undefined) {
           km = num(parts[0]);
@@ -502,14 +674,41 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
           label = `${p.name} ${km} กม.`;
         }
         const r = Math.max(0.05, Math.min(10, km)) * 1000;
-        startTour(Math.floor((cxm - r) / CELL), Math.floor((czm - r) / CELL), Math.floor((cxm + r) / CELL), Math.floor((czm + r) / CELL), Math.floor(cxm / CELL), Math.floor(czm / CELL), pl, label);
+        startTour(Math.floor((cxm - r) / CELL), Math.floor((czm - r) / CELL), Math.floor((cxm + r) / CELL), Math.floor((czm + r) / CELL), Math.floor(cxm / CELL), Math.floor(czm / CELL), label);
       }
-      say(pl, `§aเริ่มวาร์ปอัตโนมัติ: ${tour.label} รวม ${tour.total} ส่วน (สร้างจากจุดเริ่มวนออกไปเป็นเกลียว) — พิมพ์ bkk:autostop เพื่อหยุด`);
+      world.sendMessage(`§a[กรุงเทพฯ] เริ่มสร้างอัตโนมัติ: ${tour.label} รวม ${tour.total} ส่วน — ใช้ชั้งโหลด ${cfg.slots} อัน และผู้เล่นทุกคนช่วยโหลดคนละพื้นที่ (ไม่อยากช่วยพิมพ์ bkk:leave)`);
       break;
     }
     case "autostop":
-      pauseTour(pl);
-      say(pl, tour ? `§eหยุดวาร์ปแล้ว เหลือ ${tour.total - tourDone()} ส่วน (พิมพ์ bkk:auto เพื่อทำต่อ)` : "§eไม่ได้อยู่ในโหมดอัตโนมัติ");
+      pauseTour();
+      say(pl, tour ? `§eหยุดแล้ว เหลือ ${tour.total - tour.done} ส่วน (พิมพ์ bkk:auto เพื่อทำต่อ)` : "§eไม่ได้อยู่ในโหมดอัตโนมัติ");
+      break;
+    case "leave":
+      if (!pl || !tour) return;
+      tour.out = tour.out || {};
+      tour.out[pl.id] = true;
+      if (loaders.has(pl.id)) releasePlayer(pl, pl.id);
+      saveTour();
+      say(pl, "§eคุณออกจากการช่วยโหลดแล้ว (พิมพ์ bkk:join เพื่อกลับมาช่วย)");
+      break;
+    case "join":
+      if (!pl || !tour) return;
+      if (tour.out) delete tour.out[pl.id];
+      saveTour();
+      say(pl, tour.on ? "§aคุณเข้าร่วมช่วยโหลดแล้ว จะถูกวาร์ปไปพื้นที่ของตัวเอง" : "§eยังไม่ได้เริ่มโหมดอัตโนมัติ (bkk:auto)");
+      break;
+    case "slots":
+      cfg.slots = Math.max(0, Math.min(8, parseInt(arg) || 0));
+      for (const L of loaders.values()) if (L.kind === "tick") L.disabled = false;
+      say(pl, `§aใช้ชั้งโหลดพร้อมกัน ${cfg.slots} อัน`);
+      break;
+    case "jobs":
+      cfg.jobs = Math.max(1, Math.min(4, parseInt(arg) || 2));
+      say(pl, `§aสร้างพร้อมกัน ${cfg.jobs} ส่วน`);
+      break;
+    case "spacing":
+      cfg.spacing = Math.max(2, Math.min(16, parseInt(arg) || 6));
+      say(pl, `§aผู้ช่วยแต่ละคนห่างกันอย่างน้อย ${cfg.spacing} ส่วน (${cfg.spacing * CELL} บล็อก)`);
       break;
     case "tp": {
       if (!O || !pl) return say(pl, "§cยังไม่ได้เริ่ม (/scriptevent bkk:start)");
@@ -547,8 +746,9 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
       const dim = overworld();
       const l = pl ? pl.location : { x: 0, y: 0, z: 0 };
       const pcx = O ? Math.floor((l.x - O.x) / CELL) : 0, pcz = O ? Math.floor((l.z - O.z) / CELL) : 0;
-      say(pl, `§b[debug] origin=${JSON.stringify(O)} on=${isOn()} tour=${tour ? `${tour.on ? "on" : "off"} idx=${tour.idx}/${tourList?.length} G=${tour.G}` : "none"}`);
-      say(pl, `§b[debug] คิว=${queue.size} busy=${busy?.k || "-"} phase=${status.phase} ${status.n}/${status.total} สร้างแล้วรอบนี้=${built} fillErrors=${fillErrors}`);
+      say(pl, `§b[debug] origin=${JSON.stringify(O)} on=${isOn()} tour=${tour ? `${tour.on ? "on" : "off"} done=${tour.done}/${tour.total} ptr=${tour.ptr}` : "none"} งานสร้าง=${runningJobs}/${cfg.jobs}`);
+      for (const L of loaders.values()) say(pl, `§b[debug] ${L.kind === "tick" ? "ชั้ง" : "ผู้เล่น"} ${L.name}: ${L.cell ? L.cell.k : "-"} ${L.st?.phase || ""} ${L.disabled ? "(ปิด)" : ""}`);
+      say(pl, `§b[debug] โหมดเดินเอง: คิว=${queue.size} busy=${busy?.k || "-"} สร้างแล้วรอบนี้=${built} fillErrors=${fillErrors} ข้าม=${skipped.size}`);
       if (O) say(pl, `§b[debug] ตัวคุณอยู่ส่วน ${pcx},${pcz} โหลดแล้ว=${cellLoaded(dim, pcx, pcz)} สร้างแล้ว=${isDone(pcx, pcz)} โหมด=${pl ? safeMode(pl) : "-"}`);
       say(pl, `§b[debug] error ล่าสุด: ${lastError || "-"}`);
       break;
@@ -558,9 +758,9 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
       break;
     case "reset": {
       if (!pl) return;
-      pauseTour(pl);
+      pauseTour();
       for (const id of world.getDynamicPropertyIds()) if (id.startsWith(P)) world.setDynamicProperty(id, undefined);
-      O = undefined; tour = undefined; tourList = null;
+      O = undefined; tour = undefined; tourList = null; skipped.clear();
       queue.clear();
       say(pl, "§eล้างข้อมูลแล้ว พิมพ์ bkk:start หรือ bkk:auto ที่จุดใหม่เพื่อเริ่มใหม่ (บล็อกที่สร้างไปแล้วยังอยู่)");
       break;
@@ -575,6 +775,6 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
   init();
   system.runTimeout(() => {
     if (!O) say(ev.player, "§b[กรุงเทพฯ 1:1] §fยืนในโลกแบบราบ แล้วพิมพ์ §e/scriptevent bkk:auto §fเพื่อวาร์ปสร้างอัตโนมัติ หรือ §e/scriptevent bkk:help");
-    else if (tour && tour.on) say(ev.player, `§b[กรุงเทพฯ] §fกำลังวาร์ปอัตโนมัติต่อ เหลือ ${tour.total - tourDone()} ส่วน`);
+    else if (tour && tour.on) say(ev.player, `§b[กรุงเทพฯ] §fกำลังสร้างอัตโนมัติ เหลือ ${tour.total - tour.done} ส่วน — คุณจะช่วยโหลดพื้นที่ของตัวเอง (ไม่อยากช่วยพิมพ์ bkk:leave)`);
   }, 60);
 });

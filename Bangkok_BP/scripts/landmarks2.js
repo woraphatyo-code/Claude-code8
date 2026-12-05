@@ -3,6 +3,7 @@ import { BL } from "./blocks.js";
 import { tower, chedi, tree, palm, thaiRoof, buddha } from "./structures.js";
 import { mall, hall } from "./detail.js";
 import { hash, rng } from "./builder.js";
+import { ledRim, ambient, floodlights, autoLamp } from "./night.js";
 import { ll } from "./map.js";
 
 const top = (B, want) => Math.max(20, Math.min(want, B.yMax - 8));
@@ -27,7 +28,9 @@ function line3(B, a, b, k) {
   }
 }
 
-// ---------------- คิง เพาเวอร์ มหานคร: ตึกกระจกมี "พิกเซล" ไล่เป็นเกลียวรอบตึก ----------------
+// ---------------- คิง เพาเวอร์ มหานคร ----------------
+// ตึกกระจกสูง 314 ม. ที่มี "พิกเซล" เว้าลึกเข้าไปในตัวตึกเป็นเกลียวพันรอบ
+// ส่วนที่เว้า = ระเบียงเปิดโล่งเห็นพื้นแต่ละชั้น มีต้นไม้ เก้าอี้ ราวกระจก และไฟ LED ที่ขอบพื้น (สว่างตอนกลางคืน)
 function mahanakhon(B, lm) {
   plaza(B, lm);
   const { x, z } = lm;
@@ -35,40 +38,72 @@ function mahanakhon(B, lm) {
   const H = top(B, 314);
   const floors = Math.floor(H / 4);
   const x1 = x - s, z1 = z - s, x2 = x + s, z2 = z + s;
-  tower(B, x1, z1, x2, z2, floors, "glass", "S", rng(0.71));
-  const P = 8 * s;
-  for (let k = 2; k < floors - 1; k++) {
+  tower(B, x1, z1, x2, z2, floors, "mn", "S", rng(0.71));
+  const P = 8 * s; // ความยาวเส้นรอบตึก
+  // ตำแหน่งบนเส้นรอบตึก → พิกัด (side 0=เหนือ 1=ตะวันออก 2=ใต้ 3=ตะวันตก) และทิศ "ลึกเข้าไป"
+  const at = (q, dd) => {
+    const qq = ((q % P) + P) % P;
+    const side = Math.floor(qq / (2 * s)), t = qq % (2 * s);
+    if (side === 0) return [x1 + t, z1 + dd, side, t];
+    if (side === 1) return [x2 - dd, z1 + t, side, t];
+    if (side === 2) return [x2 - t, z2 - dd, side, t];
+    return [x1 + dd, z2 - t, side, t];
+  };
+  for (let k = 3; k < floors - 2; k++) {
     const y = 4 * k;
+    // แถบเกลียว: ศูนย์กลางหมุนรอบตึก ~1.25 รอบตลอดความสูง
     const p = (k / floors) * P * 1.25 + P * 0.1;
-    for (let q = Math.floor(p - 18); q <= p + 18; q += 3) {
-      const qq = ((q % P) + P) % P;
-      const side = Math.floor(qq / (2 * s)), t = qq % (2 * s);
-      if (t < 2 || t > 2 * s - 4) continue; // ไม่ตัดมุมตึก
-      const fall = 1 - Math.abs(q - p) / 18;
-      const d = 1 + Math.floor(hash(k, q, 5) * 6 * fall + fall * 2);
-      if (d < 1) continue;
-      for (let dd = 0; dd <= d; dd++) {
-        let ax, az, bx, bz;
-        if (side === 0) { ax = x1 + t; bx = ax + 2; az = bz = z1 + dd; }
-        else if (side === 1) { az = z1 + t; bz = az + 2; ax = bx = x2 - dd; }
-        else if (side === 2) { bx = x2 - t; ax = bx - 2; az = bz = z2 - dd; }
-        else { bz = z2 - t; az = bz - 2; ax = bx = x1 + dd; }
-        if (dd < d) B.fill(ax, y, az, bx, y + 2, bz, BL.air);
-        else B.fill(ax, y, az, bx, y + 2, bz, BL.glass);
-        if (dd === 0) B.fill(ax, y, az, bx, y, bz, BL.pane);
-        if (dd === 1 && hash(k, q, 9) < 0.4) B.set(ax, y, az, BL.pot); // ต้นไม้ระเบียง
+    for (let q = Math.floor(p - 21); q <= p + 21; q++) {
+      const [, , side, t] = at(q, 0);
+      if (t < 2 || t > 2 * s - 3) continue; // ไม่ตัดมุมตึก
+      const fall = 1 - Math.abs(q - p) / 21;
+      // ความลึกเป็นขั้นแบบพิกเซล (กลุ่มละ 3 บล็อก × 1 ชั้น)
+      const depth = Math.min(8, Math.floor(1 + hash(k, Math.floor(q / 3), 5) * 5 * fall + fall * 3));
+      if (depth < 2) continue;
+      // เว้าเข้าไป: ระเบียงโล่ง สูงเต็มชั้น (เห็นพื้นชั้นบน-ล่างเป็นแผ่นยื่น)
+      for (let dd = 0; dd < depth; dd++) {
+        const [ax, az] = at(q, dd);
+        B.fill(ax, y, az, ax, y + 2, az, BL.air);
+        B.set(ax, y - 1, az, BL.white); // พื้นระเบียง
       }
+      // ผนังกระจกด้านในสุด + ไฟ LED ฝังขอบพื้นด้านนอก
+      const [gx, gz] = at(q, depth);
+      B.fill(gx, y, gz, gx, y + 2, gz, BL.glass);
+      const [ex, ez] = at(q, 0);
+      B.set(ex, y - 1, ez, (q + k) % 3 === 0 ? BL.pearl : BL.white);
+      B.set(ex, y, ez, BL.pane); // ราวกระจก
+      // ของบนระเบียง
+      const [fx, fz] = at(q, 1);
+      const h = hash(k, q, 9);
+      if (h < 0.18) { B.set(fx, y, fz, BL.pot); }
+      else if (h < 0.26) { B.set(fx, y, fz, BL.azalea); }
+      else if (h < 0.32 && depth > 3) { const [cx2, cz2] = at(q, 2); B.set(cx2, y, cz2, BL.fence); B.set(cx2, y + 1, cz2, BL.carpet("white")); }
+      else if (h < 0.36) { B.set(fx, y, fz, BL.stairs("smooth_quartz", (side + 2) % 4)); }
+      if ((q & 7) === 0) { const [lx, lz] = at(q, 1); B.set(lx, y + 2, lz, BL.light(11)); }
     }
   }
-  // Skywalk กระจกบนยอด + บาร์ชั้นดาดฟ้า
-  const yt = 4 * floors;
-  B.fill(x1 - 3, yt - 1, z - 3, x1, yt - 1, z + 3, BL.glass);
-  B.fill(x1 - 3, yt, z - 3, x1 - 3, yt, z + 3, BL.pane);
-  for (let i = -8; i <= 8; i += 4) {
-    B.set(x + i, yt, z + 8, BL.fence); B.set(x + i, yt + 1, z + 8, BL.carpet("white"));
+  // MahaNakhon CUBE: อาคารร้านค้า 4 ชั้นทางทิศใต้ (กระจกลายตาราง + ไฟ LED กลางคืน)
+  const cz1 = z2 + 5, cz2 = Math.min(lm.bb[3] - 2, z2 + 16);
+  if (cz2 - cz1 >= 8) {
+    mall(B, x - 14, cz1, x + 14, cz2, 3, { rnd: rng(0.33), doors: ["N", "S"], glass: BL.glass, band: BL.conc("light_gray") });
+    for (let xx = x - 14; xx <= x + 14; xx += 3) for (let yy = 1; yy < 17; yy += 4) B.set(xx, yy, cz2, BL.pearl);
+    ledRim(B, x - 14, cz1, x + 14, cz2, 19);
   }
-  B.fill(x - 6, yt, z - 10, x + 6, yt, z - 10, BL.sQuartz);
+  // ยอด: Skywalk พื้นกระจกยื่นออกนอกตึก + รูฟท็อปบาร์ + จุดชมวิว
+  const yt = 4 * floors;
+  B.fill(x1 - 4, yt - 1, z - 4, x1, yt - 1, z + 4, BL.glass);
+  B.walls(x1 - 4, yt, z - 4, x1, yt, z + 4, BL.pane);
+  B.fill(x1 + 1, yt, z - 4, x1 + 1, yt + 1, z + 4, BL.air);
+  for (let i = -9; i <= 9; i += 3) {
+    B.set(x + i, yt, z + 7, BL.fence); B.set(x + i, yt + 1, z + 7, BL.carpet("white")); // โต๊ะบาร์
+    B.set(x + i + 1, yt, z + 7, BL.stairs("smooth_quartz", 2));
+  }
+  B.fill(x - 6, yt, z - 10, x + 6, yt, z - 10, BL.sQuartz); // เคาน์เตอร์บาร์
   B.fill(x - 6, yt + 1, z - 10, x + 6, yt + 1, z - 10, BL.seaLantern);
+  for (let i = -5; i <= 5; i += 2) B.set(x + i, yt, z - 11, BL.brewing);
+  for (const [a, b] of [[x2 - 2, z1 + 2], [x2 - 2, z2 - 2], [x1 + 6, z1 + 2]]) { B.set(a, yt, b, BL.endRod(1)); B.set(a, yt + 1, b, BL.endRod(1)); } // กล้องส่องทางไกล
+  ledRim(B, x1 + 1, z1 + 1, x2 - 1, z2 - 1, yt + 1);
+  ambient(B, x1 + 3, z1 + 3, x2 - 3, z2 - 3, yt + 2, 6, 12);
 }
 
 // ---------------- ใบหยก 2 ----------------

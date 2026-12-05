@@ -1,6 +1,7 @@
 // อาคารและสิ่งก่อสร้างทั้งหมด (พิกัดแผนที่, y สัมพัทธ์ระดับพื้น)
 import { BL } from "./blocks.js";
-import { Frame } from "./builder.js";
+import { Frame, hash } from "./builder.js";
+import { floorLight, ledRim, stairShaft, autoLamp, floodlights } from "./night.js";
 import { watVariant, lobby2, residentialFloor, officeFloor2, mall, houseBlock } from "./detail.js";
 import { landmark2 } from "./landmarks2.js";
 
@@ -51,10 +52,19 @@ export function shophouseRow(B, X, Z, face, L, rnd, opts = {}) {
     const r = rnd;
     const facade = BL.conc(r.pick(PASTEL));
     const sign = BL.conc(r.pick(SIGN));
+    const shopType = r.pick(["noodle", "gold", "mart", "pharmacy", "cafe", "repair", "noodle", "mart", "massage", "phone"]);
     // หน้าร้านชั้นล่าง: เปิดโล่ง + ประตูเหล็กม้วนเก็บข้าง + ป้ายร้าน
     F.fill(u0 + 1, 0, 0, u0 + 1, 2, 0, BL.ironBars);
-    F.fill(u0 + 1, 3, 0, u0 + 4, 3, 0, sign);
+    if (shopType === "mart") {
+      // ร้านสะดวกซื้อ: ป้ายขาวแถบส้ม-เขียว-แดง ไฟสว่างทั้งคืน
+      F.set(u0 + 1, 3, 0, BL.conc("orange")); F.set(u0 + 2, 3, 0, BL.conc("green"));
+      F.set(u0 + 3, 3, 0, BL.conc("red")); F.set(u0 + 4, 3, 0, BL.conc("white"));
+    } else if (shopType === "gold") F.fill(u0 + 1, 3, 0, u0 + 4, 3, 0, BL.conc("red"));
+    else if (shopType === "pharmacy") { F.fill(u0 + 1, 3, 0, u0 + 4, 3, 0, BL.white); F.set(u0 + 2, 3, 0, BL.verdant); }
+    else if (shopType === "massage") { F.fill(u0 + 1, 3, 0, u0 + 4, 3, 0, BL.conc("purple")); F.set(u0 + 3, 3, 0, BL.pearl); }
+    else F.fill(u0 + 1, 3, 0, u0 + 4, 3, 0, sign);
     F.fill(u0 + 1, 3, -1, u0 + 4, 3, -1, BL.wool(r.pick(SIGN))); // กันสาดยื่นออกมา
+    F.set(u0 + 2, 2, -1, BL.hangLantern); // ไฟใต้กันสาด (หน้าร้านสว่างตอนกลางคืน)
     // ชั้นบน: ผนังหน้า + หน้าต่าง + แอร์
     for (let f = 1; f < floors; f++) {
       const y = 4 * f;
@@ -73,7 +83,7 @@ export function shophouseRow(B, X, Z, face, L, rnd, opts = {}) {
     // บันได (ทะลุถึงดาดฟ้า)
     F.fill(u0 + 4, 0, D - 2, u0 + 4, top, D - 2, BL.ladder(F.dirFront()));
     F.set(u0 + 2, 3, 6, BL.lantern);
-    shopInterior(F, u0, D, r.pick(["noodle", "gold", "mart", "pharmacy", "cafe", "repair", "noodle", "mart"]), r);
+    shopInterior(F, u0, D, shopType, r);
     // ดาดฟ้า: ถังน้ำ + เสาอากาศ
     if (r() < 0.5) {
       F.fill(u0 + 2, top + 1, D - 4, u0 + 3, top + 2, D - 3, BL.iron);
@@ -115,6 +125,20 @@ function shopInterior(F, u0, D, type, r) {
       table(F, u0 + 2, 0, 3); table(F, u0 + 3, 0, 5);
       F.set(u0 + 4, 0, 1, BL.pot); F.set(u0 + 1, 0, 1, BL.pot);
       break;
+    case "massage": // ร้านนวดแผนไทย: เบาะนวด เก้าอี้นวดเท้า เทียนหอม
+      for (let v = 3; v <= D - 4; v += 3) F.fill(u0 + 2, 0, v, u0 + 4, 0, v, BL.carpet("white"));
+      F.set(u0 + 1, 0, 1, BL.stairs("dark_oak", 3)); F.set(u0 + 4, 0, 1, BL.stairs("dark_oak", 3));
+      F.set(u0 + 1, 0, 3, BL.candleLit("orange"));
+      F.set(u0 + 1, 0, D - 3, BL.pot);
+      F.set(u0 + 2, 3, 4, BL.shroom);
+      break;
+    case "phone": // ร้านมือถือ: ตู้กระจก + มือถือวางโชว์
+      F.fill(u0 + 1, 0, 2, u0 + 1, 0, D - 4, BL.glass);
+      F.fill(u0 + 4, 0, 2, u0 + 4, 0, D - 4, BL.glass);
+      F.fill(u0 + 1, 1, 2, u0 + 1, 1, D - 4, BL.carpet("black"));
+      F.fill(u0 + 4, 1, 2, u0 + 4, 1, D - 4, BL.carpet("gray"));
+      F.fill(u0 + 2, 3, 2, u0 + 3, 3, 2, BL.seaLantern);
+      break;
     default: // ร้านซ่อมมอเตอร์ไซค์
       F.set(u0 + 2, 0, 3, BL.iron);
       F.set(u0 + 3, 0, 5, BL.cauldron);
@@ -133,9 +157,15 @@ const STYLES = {
   condo2: { glass: BL.blueGlass, frame: BL.conc("light_gray"), band: BL.whiteT, condo: true },
   hotel: { glass: BL.brownGlass, frame: BL.sandstone, band: BL.sandstone, hotel: true },
   hotel2: { glass: BL.cyanGlass, frame: BL.white, band: BL.terra("white"), hotel: true },
+  green: { glass: S2("lime_stained_glass"), frame: BL.white, band: BL.white, condo: true },
+  gold: { glass: BL.yellowGlass, frame: BL.sandstone, band: BL.gold, hotel: true },
+  black: { glass: BL.darkGlass, frame: BL.conc("black"), band: BL.conc("black") },
+  brick: { glass: BL.grayGlass, frame: BL.bricks, band: BL.bricks, condo: true },
+  quartz: { glass: BL.blueGlass, frame: BL.quartzBricks, band: BL.sQuartz },
+  mn: { glass: BL.glass, frame: BL.iron, band: BL.white, hotel: true }, // มหานคร
 };
 
-export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0) {
+export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0, joinBelow = false) {
   const S = STYLES[style] || STYLES.glass;
   const H = 4 * floors; // ชั้น k: พื้นที่ y = yb+4k-1 ยืนที่ yb+4k
   const yTop = yb + H - 1;
@@ -168,10 +198,11 @@ export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0) {
     const y = yb + 4 * k;
     // ประตูแกนกลาง
     B.fill(cx, y, cz - 2, cx, y + 1, cz - 2, BL.air);
-    // ไฟเพดาน
+    // ไฟเพดาน: บางชั้นเปิด บางชั้นปิด (กลางคืนมองจากข้างนอกจะเห็นหน้าต่างสว่างไม่เท่ากันเหมือนจริง)
     if (k < floors) {
-      B.fill(x1 + 2, y + 3, z1 + 2, x2 - 2, y + 3, z1 + 2, BL.seaLantern);
-      B.fill(x1 + 2, y + 3, z2 - 2, x2 - 2, y + 3, z2 - 2, BL.seaLantern);
+      const lt = k === 0 ? BL.seaLantern : floorLight(S.hotel ? "hotel" : S.condo ? "home" : "office", hash(x1, z1, yb + k));
+      B.fill(x1 + 2, y + 3, z1 + 2, x2 - 2, y + 3, z1 + 2, lt);
+      B.fill(x1 + 2, y + 3, z2 - 2, x2 - 2, y + 3, z2 - 2, lt);
     }
     if (k === 0 && yb === 0) {
       if (wide) lobby2(B, x1, z1, x2, z2, y, face, cx, cz, rnd);
@@ -201,6 +232,22 @@ export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0) {
   // ดาดฟ้า
   const ry = yTop + 1;
   B.walls(x1, ry, z1, x2, ry, z2, S.frame);
+  // มงกุฎไฟ LED: แถบไฟรอบขอบดาดฟ้าติดเองตอนกลางคืน + แถบไฟตามมุมตึก 3 ชั้นบนสุด
+  const crown = hash(x1, z1, 31);
+  if (crown < 0.65) {
+    ledRim(B, x1, z1, x2, z2, ry + 1);
+    if (floors > 10) {
+      const led = crown < 0.25 ? BL.pearl : crown < 0.45 ? BL.verdant : BL.seaLantern;
+      for (const [a, b] of [[x1, z1], [x2, z1], [x1, z2], [x2, z2]]) B.fill(a, yTop - 11, b, a, yTop, b, led);
+    }
+  }
+  // ของบนดาดฟ้า: คอมแอร์ ถังน้ำ แผงโซลาร์ (เซนเซอร์แสง) จานดาวเทียม
+  if (wide) {
+    for (let x = x1 + 2; x <= x2 - 3; x += 4) B.fill(x, ry, z2 - 2, x + 1, ry, z2 - 2, BL.sQuartz);
+    B.fill(x2 - 4, ry, z1 + 2, x2 - 2, ry + 2, z1 + 4, BL.iron);
+    for (let x = x1 + 2; x <= cx - 4; x++) B.set(x, ry, z1 + 2, BL.daySensor);
+    B.set(x1 + 2, ry, z2 - 4, BL.endRod(1));
+  }
   const roof = rnd();
   if (roof < 0.35 && wide) {
     // ลานจอดเฮลิคอปเตอร์
@@ -219,6 +266,61 @@ export function tower(B, x1, z1, x2, z2, floors, style, face, rnd, yb = 0) {
   B.set(cx, ry + 6, cz, BL.conc("red"));
   B.set(x1, ry + 1, z1, BL.seaLantern); B.set(x2, ry + 1, z2, BL.seaLantern);
   B.set(x1, ry + 1, z2, BL.seaLantern); B.set(x2, ry + 1, z1, BL.seaLantern);
+  // บันไดหนีไฟ (เดินขึ้นได้ทุกชั้นจนถึงดาดฟ้า) — วางท้ายสุดไม่ให้ของอื่นทับ
+  if (wide && z2 - cz >= 6 && floors >= 2) {
+    stairShaft(B, cx - 2, cz + 4, yb, floors, BL.concrete);
+    if (joinBelow) {
+      // ต่อบันไดจากตึกส่วนล่าง (ตึกหดตัวเป็นขั้น)
+      B.fill(cx - 2, yb - 1, cz + 4, cx, yb - 1, cz + 4, BL.air);
+      B.set(cx + 1, yb - 1, cz + 4, BL.stairs("stone_brick", 0));
+    }
+    B.fill(cx - 2, ry, cz + 4, cx + 2, ry + 2, cz + 4, BL.air);
+  }
+}
+
+// ตึกทรงกลม (กระจกรอบ ออฟฟิศเปิดโล่ง แกนลิฟต์กลาง) — ให้เส้นขอบฟ้าไม่ซ้ำกัน
+export function roundTower(B, cx, cz, R, floors, style, rnd, yb = 0) {
+  const S = STYLES[style] || STYLES.glass;
+  const yTop = yb + 4 * floors - 1;
+  B.disc(cx, cz, R, yb, yTop + 6, BL.air);
+  B.ring(cx, cz, R, yb, yTop, S.glass);
+  for (let k = 0; k <= floors; k++) B.disc(cx, cz, R, yb + 4 * k - 1, yb + 4 * k - 1, k === 0 ? BL.sQuartz : S.band);
+  // ครีบแนวตั้ง 8 ทิศ
+  for (let a = 0; a < 8; a++) {
+    const t = (a / 8) * Math.PI * 2;
+    const x = cx + Math.round(Math.cos(t) * R), z = cz + Math.round(Math.sin(t) * R);
+    B.fill(x, yb, z, x, yTop, z, S.frame);
+  }
+  for (let k = 0; k < floors; k++) {
+    const y = yb + 4 * k;
+    B.ring(cx, cz, R - 2, y + 3, y + 3, k === 0 ? BL.seaLantern : floorLight(S.hotel ? "hotel" : S.condo ? "home" : "office", hash(cx, cz, yb + k)));
+    // โต๊ะทำงานเรียงเป็นวง + คอมพิวเตอร์ + ต้นไม้
+    for (let a = 0; a < 16; a++) {
+      const t = (a / 16) * Math.PI * 2;
+      const x = cx + Math.round(Math.cos(t) * (R - 3)), z = cz + Math.round(Math.sin(t) * (R - 3));
+      if (k === 0) { if (a % 4 === 0) B.set(x, y, z, BL.pot); continue; }
+      B.set(x, y, z, a % 5 === 0 ? BL.pot : BL.planks);
+      if (a % 5) B.set(x, y + 1, z, BL.carpet(a % 2 ? "black" : "gray"));
+    }
+  }
+  // ประตูทางเข้า 4 ทิศ
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) B.fill(cx + dx * R - (dz ? 1 : 0), yb, cz + dz * R - (dx ? 1 : 0), cx + dx * R + (dz ? 1 : 0), yb + 2, cz + dz * R + (dx ? 1 : 0), BL.air);
+  // แกนลิฟต์/บันได
+  B.walls(cx - 2, yb, cz - 2, cx + 2, yTop, cz + 2, BL.concrete);
+  B.fill(cx - 1, yb, cz - 1, cx + 1, yTop + 1, cz + 1, BL.air);
+  B.fill(cx - 1, yb, cz + 1, cx - 1, yTop + 1, cz + 1, BL.ladder(2));
+  for (let k = 0; k < floors; k++) B.fill(cx, yb + 4 * k, cz - 2, cx, yb + 4 * k + 1, cz - 2, BL.air);
+  // ยอด: วงแหวนไฟ LED (ติดเองตอนกลางคืน) + เสาอากาศ
+  const ry = yTop + 1;
+  B.ring(cx, cz, R, ry, ry, S.frame);
+  let i = 0;
+  for (let a = 0; a < 48; a++) {
+    const t = (a / 48) * Math.PI * 2;
+    B.set(cx + Math.round(Math.cos(t) * R), ry + 1, cz + Math.round(Math.sin(t) * R), i++ % 2 ? BL.nightSensor : BL.lamp);
+  }
+  B.fill(cx, ry, cz, cx, ry + 8, cz, BL.ironBars);
+  B.set(cx, ry + 9, cz, BL.lamp);
+  B.set(cx, ry + 10, cz, BL.nightSensor);
 }
 
 function lobby(B, x1, z1, x2, z2, y, face, cx, cz) {
@@ -358,6 +460,7 @@ export function buddha(B, x, z, mat, s = 1) {
 
 // เจดีย์ทรงระฆัง
 export function chedi(B, cx, cz, R, mat = BL.white, top = BL.gold, y0 = 0) {
+  if (!y0) floodlights(B, cx - R - 4, cz - R - 4, cx + R + 4, cz + R + 4, 3); // ไฟส่องเจดีย์ตอนกลางคืน
   let y = y0;
   for (let s = R + 3; s > R; s--) {
     B.fill(cx - s, y, cz - s, cx + s, y, cz + s, mat);
@@ -385,6 +488,7 @@ export function chedi(B, cx, cz, R, mat = BL.white, top = BL.gold, y0 = 0) {
 
 // ปรางค์ (แบบวัดอรุณ)
 export function prang(B, cx, cz, H, S, y0 = 0) {
+  if (!y0) floodlights(B, cx - S - 1, cz - S - 1, cx + S + 1, cz + S + 1, 3);
   const bands = [BL.porcelain, BL.porcelain2, BL.white, BL.conc("pink"), BL.white];
   let y = y0;
   // ฐานขั้นบันได 3 ชั้น

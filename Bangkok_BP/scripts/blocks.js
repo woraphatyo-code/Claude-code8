@@ -94,6 +94,22 @@ export const BL = {
   yellowGlass: m("yellow_stained_glass"),
   brownGlass: m("brown_stained_glass"),
   tinted: m("tinted_glass"),
+  // ---- ไฟกลางคืน + วงจรเรดสโตน ----
+  lamp: m("redstone_lamp"), // ติดเมื่อได้รับไฟ (ต่อกับเซนเซอร์แสงกลับด้าน = ติดเองตอนกลางคืน)
+  nightSensor: m("daylight_detector_inverted"),
+  daySensor: m("daylight_detector"),
+  verdant: m("verdant_froglight"),
+  pearl: m("pearlescent_froglight"),
+  endRod: (dir = 1) => S("end_rod", { facing_direction: dir }),
+  light: (n) => m("light_block_" + n), // แสงล่องหน
+  plate: m("stone_pressure_plate"),
+  ironDoor: (dir, upper, hinge = false) => S("iron_door", { "minecraft:cardinal_direction": dir, upper_block_bit: upper, door_hinge_bit: hinge }),
+  stairs: (name, dir, up = false) => S(name + "_stairs", { weirdo_direction: dir, upside_down_bit: up }),
+  slab: (name) => S(name + "_slab", { "minecraft:vertical_half": "bottom" }),
+  quartzBricks: m("quartz_bricks"),
+  candleLit: (c) => S(c + "_candle", { candles: 3, lit: true }),
+  hangLantern: S("lantern", { hanging: true }),
+  ironTrap: (dir) => S("iron_trapdoor", { direction: dir, open_bit: false, upside_down_bit: true }),
   ladder: (dir) => S("ladder", { facing_direction: dir }),
   bed: (dir, head) => S("bed", { direction: dir, head_piece_bit: head }),
 };
@@ -123,6 +139,11 @@ export const FALLBACK = {
   [m("ochre_froglight")]: [m("glowstone")],
   [m("iron_chain")]: [m("chain"), m("iron_bars")],
   [m("smoker")]: [m("furnace")],
+  [m("verdant_froglight")]: [m("sea_lantern")],
+  [m("pearlescent_froglight")]: [m("sea_lantern")],
+  [m("stone_pressure_plate")]: [m("heavy_weighted_pressure_plate")],
+  [m("quartz_bricks")]: [m("quartz_block")],
+  [m("redstone_lamp")]: [m("glowstone")],
 };
 for (const c of COLORS) {
   FALLBACK[m(c + "_terracotta")] = [S("stained_hardened_clay", { color: c }), m("hardened_clay")];
