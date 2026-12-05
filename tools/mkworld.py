@@ -1,12 +1,15 @@
 # สร้าง Bangkok_1to1.mcworld: โลกแบนราบ (superflat), เปิดสูตรโกง, โหมดสร้างสรรค์,
 # ติดตั้งแอดออน Bangkok_BP ไว้ในโลกแล้ว — เปิดเกมแล้วใช้ได้เลย
-# ใช้: python3 tools/mkworld.py
-import io, json, os, struct, zipfile
+# ใช้: python3 tools/mkworld.py [โฟลเดอร์ผลลัพธ์ของ tools/world/export.mjs]
+#   ใส่โฟลเดอร์ = ได้โลกที่มีกรุงเทพฯ สร้างเสร็จแล้ว (db/ + region.json)
+import io, json, os, struct, sys, zipfile
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BP = os.path.join(ROOT, "Bangkok_BP")
-OUT = os.path.join(ROOT, "Bangkok_1to1.mcworld")
+PRE = sys.argv[1] if len(sys.argv) > 1 else None
+OUT = os.path.join(ROOT, "Bangkok_1to1_full.mcworld" if PRE else "Bangkok_1to1.mcworld")
+ORIGIN = {"x": 0, "y": -60, "z": 0}  # ต้องตรงกับ tools/world/chunk.mjs
 
 # ---- NBT แบบ little-endian (รูปแบบของ Bedrock) ----
 BYTE, INT, LONG, STRING, LIST, COMPOUND = 1, 3, 4, 8, 9, 10
@@ -40,7 +43,7 @@ flat = {
     "world_version": "version.post_1_18",
 }
 level = {
-    "LevelName": (STRING, "Bangkok 1:1"),
+    "LevelName": (STRING, "Bangkok 1:1 (สร้างเสร็จ)" if PRE else "Bangkok 1:1"),
     "StorageVersion": (INT, 10),
     "NetworkVersion": (INT, 860),
     "lastOpenedWithVersion": (LIST, (INT, VER)),
@@ -50,7 +53,7 @@ level = {
     "Generator": (INT, 2),           # flat
     "FlatWorldLayers": (STRING, json.dumps(flat, separators=(",", ":"))),
     "RandomSeed": (LONG, 2475),
-    "SpawnX": (INT, 0), "SpawnY": (INT, 32767), "SpawnZ": (INT, 0),
+    "SpawnX": (INT, 24), "SpawnY": (INT, 32767), "SpawnZ": (INT, 0),
     "commandsEnabled": (BYTE, 1),
     "hasBeenLoadedInCreative": (BYTE, 1),
     "showcoordinates": (BYTE, 1),
@@ -76,11 +79,22 @@ jpg = io.BytesIO(); img.save(jpg, "JPEG", quality=85)
 if os.path.exists(OUT): os.remove(OUT)
 with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("level.dat", level_dat)
-    z.writestr("levelname.txt", "Bangkok 1:1")
+    z.writestr("levelname.txt", "Bangkok 1:1 (สร้างเสร็จ)" if PRE else "Bangkok 1:1")
     z.writestr("world_icon.jpeg", jpg.getvalue())
     z.writestr("world_behavior_packs.json", json.dumps(packs, indent=2))
     for d, _, fs in os.walk(BP):
         for f in fs:
             p = os.path.join(d, f)
-            z.write(p, "behavior_packs/Bangkok_BP/" + os.path.relpath(p, BP).replace(os.sep, "/"))
+            rel = os.path.relpath(p, BP).replace(os.sep, "/")
+            if PRE and rel == "scripts/prebuilt.js":
+                reg = json.load(open(os.path.join(PRE, "region.json")))
+                z.writestr("behavior_packs/Bangkok_BP/" + rel,
+                           "// สร้างโดย tools/mkworld.py: ส่วนเหล่านี้สร้างไว้แล้วในไฟล์โลก\n"
+                           "export const PREBUILT = " + json.dumps({"origin": ORIGIN, **reg}) + ";\n")
+                continue
+            z.write(p, "behavior_packs/Bangkok_BP/" + rel)
+    if PRE:
+        db = os.path.join(PRE, "db")
+        for f in sorted(os.listdir(db)):
+            z.write(os.path.join(db, f), "db/" + f, compress_type=zipfile.ZIP_STORED)
 print("wrote", OUT, os.path.getsize(OUT), "bytes")

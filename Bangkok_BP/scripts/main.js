@@ -2,6 +2,7 @@
 import { world, system, BlockPermutation, BlockVolume } from "@minecraft/server";
 import { genCell, CELL } from "./gen.js";
 import { FALLBACK, blockKey } from "./blocks.js";
+import { PREBUILT } from "./prebuilt.js";
 import { findPlace, nearestPlace, PLACE_M, ROAD_P, nearestOnPoly, toLL, MAP_BB } from "./map.js";
 
 const P = "bkk:";
@@ -23,8 +24,15 @@ let ready = false;
 const isOn = () => world.getDynamicProperty(P + "on") === true;
 const setOn = (v) => world.setDynamicProperty(P + "on", v);
 const cellKey = (cx, cz) => `${P}c:${cx},${cz}`;
-const isDone = (cx, cz) => world.getDynamicProperty(cellKey(cx, cz)) === true;
-const markDone = (cx, cz, v) => world.setDynamicProperty(cellKey(cx, cz), v ? true : undefined);
+// เซลล์ที่สร้างมาแล้วในไฟล์โลก (.mcworld แบบสร้างเสร็จ) นับว่าเสร็จ ยกเว้นสั่ง regen ใหม่
+const inPrebuilt = (cx, cz) =>
+  !!PREBUILT && O && O.x === PREBUILT.origin.x && O.y === PREBUILT.origin.y && O.z === PREBUILT.origin.z &&
+  cx >= PREBUILT.cx1 && cx <= PREBUILT.cx2 && cz >= PREBUILT.cz1 && cz <= PREBUILT.cz2;
+const isDone = (cx, cz) => {
+  const v = world.getDynamicProperty(cellKey(cx, cz));
+  return v === true || (v === undefined && inPrebuilt(cx, cz));
+};
+const markDone = (cx, cz, v) => world.setDynamicProperty(cellKey(cx, cz), v ? true : inPrebuilt(cx, cz) ? false : undefined);
 
 // ---------------- แปลงบล็อก ----------------
 const permCache = new Map();
@@ -397,6 +405,10 @@ function init() {
   if (ready) return;
   try {
     O = getJSON("origin");
+    if (!O && PREBUILT) {
+      O = { ...PREBUILT.origin };
+      setJSON("origin", O);
+    }
     tour = getJSON("tour");
     ready = true;
   } catch (e) {
