@@ -18,7 +18,8 @@ const getJSON = (k) => {
   return typeof s === "string" ? JSON.parse(s) : undefined;
 };
 const setJSON = (k, v) => world.setDynamicProperty(P + k, v === undefined ? undefined : JSON.stringify(v));
-let O = getJSON("origin");
+let O; // โหลดหลังโลกพร้อม (API 2.x ห้ามอ่านข้อมูลโลกตอนสคริปต์เริ่ม)
+let ready = false;
 const isOn = () => world.getDynamicProperty(P + "on") === true;
 const setOn = (v) => world.setDynamicProperty(P + "on", v);
 const cellKey = (cx, cz) => `${P}c:${cx},${cz}`;
@@ -164,7 +165,7 @@ function startNext() {
 // ================================================================
 //   โหมดวาร์ปอัตโนมัติ: วาร์ปผู้เล่นไปทีละกลุ่ม G×G ส่วน เรียงเป็นเกลียวจากจุดเริ่ม
 // ================================================================
-let tour = getJSON("tour"); // {c1x,c1z,c2x,c2z, scx,scz, G, idx, total, done, on, player, mode}
+let tour; // {c1x,c1z,c2x,c2z, scx,scz, G, idx, total, done, on, player, mode}
 let tourList = null; // รายการกลุ่ม (คำนวณใหม่ได้เสมอจากพารามิเตอร์)
 let tourTarget = null; // {x,y,z} ตำแหน่งลอยตัว
 let tourWait = 0;
@@ -361,12 +362,25 @@ function hud() {
   lastRemain = tour?.on ? -1 : queue.size + (busy ? 1 : 0);
 }
 
+function init() {
+  if (ready) return;
+  try {
+    O = getJSON("origin");
+    tour = getJSON("tour");
+    ready = true;
+  } catch (e) {
+    // โลกยังไม่พร้อม ลองใหม่รอบถัดไป
+  }
+}
+world.afterEvents.worldLoad?.subscribe(() => init());
 system.runInterval(() => {
+  init();
+  if (!ready) return;
   enqueueAround();
   hud();
 }, 20);
-system.runInterval(tourTick, 10);
-system.runInterval(startNext, 1);
+system.runInterval(() => ready && tourTick(), 10);
+system.runInterval(() => ready && startNext(), 1);
 
 // ---------------- คำสั่ง /scriptevent ----------------
 function say(p, msg) {
@@ -396,6 +410,7 @@ const HELP = [
 
 system.afterEvents.scriptEventReceive.subscribe((ev) => {
   if (!ev.id.startsWith(P)) return;
+  init();
   const c = ev.id.slice(P.length);
   const arg = (ev.message || "").trim();
   const pl = ev.sourceEntity && ev.sourceEntity.typeId === "minecraft:player" ? ev.sourceEntity : undefined;
@@ -504,6 +519,7 @@ system.afterEvents.scriptEventReceive.subscribe((ev) => {
 
 world.afterEvents.playerSpawn.subscribe((ev) => {
   if (!ev.initialSpawn) return;
+  init();
   system.runTimeout(() => {
     if (!O) say(ev.player, "§b[กรุงเทพฯ 1:1] §fยืนในโลกแบบราบ แล้วพิมพ์ §e/scriptevent bkk:auto §fเพื่อวาร์ปสร้างอัตโนมัติ หรือ §e/scriptevent bkk:help");
     else if (tour && tour.on) say(ev.player, `§b[กรุงเทพฯ] §fกำลังวาร์ปอัตโนมัติต่อ เหลือ ${tour.total - tourDone()} ส่วน`);
