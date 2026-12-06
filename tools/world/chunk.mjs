@@ -105,7 +105,7 @@ export function cellEntries(cx, cz) {
         const v = buf16[j];
         if (local[v] < 0) { local[v] = pal.length; pal.push(v); }
       }
-      const bits = BITS.find((b) => 1 << b >= pal.length);
+      const bits = pal.length <= 256 ? (pal.length <= 16 ? 4 : 8) : 16; // จัดให้ตรงไบต์ บีบอัดได้ดีกว่ามาก
       const per = Math.floor(32 / bits), words = Math.ceil(4096 / per);
       const head = Buffer.from([9, 1, sy & 0xff, bits << 1]);
       const w = Buffer.alloc(words * 4);
