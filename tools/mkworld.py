@@ -57,7 +57,7 @@ level = {
     "commandsEnabled": (BYTE, 1),
     "hasBeenLoadedInCreative": (BYTE, 1),
     "showcoordinates": (BYTE, 1),
-    "dodaylightcycle": (BYTE, 0),
+    "dodaylightcycle": (BYTE, 1),  # มีกลางคืน: เห็นไฟเมือง
     "doweathercycle": (BYTE, 0),
     "domobspawning": (BYTE, 0),
     "spawnMobs": (BYTE, 0),

@@ -144,6 +144,22 @@ export const FALLBACK = {
   [m("stone_pressure_plate")]: [m("heavy_weighted_pressure_plate")],
   [m("quartz_bricks")]: [m("quartz_block")],
   [m("redstone_lamp")]: [m("glowstone")],
+  [m("poppy")]: [m("red_flower")],
+  [m("dandelion")]: [m("yellow_flower")],
+  [m("short_grass")]: [S("tallgrass", { tall_grass_type: "tall" })],
+  [m("coarse_dirt")]: [S("dirt", { dirt_type: "coarse" }), m("dirt")],
+  [m("andesite_wall")]: [S("cobblestone_wall", { wall_block_type: "andesite" }), m("iron_bars")],
+  [m("bamboo_shelf")]: [m("barrel")],
+  [m("azalea_leaves_flowered")]: [S("azalea_leaves", { persistent_bit: true }), S("leaves", { old_leaf_type: "oak", persistent_bit: true })],
+  [m("lodestone")]: [m("iron_block")],
+  [m("stone_brick_slab")]: [S("stone_block_slab", { stone_slab_type: "stone_brick", top_slot_bit: false })],
+  [m("smooth_stone_slab")]: [S("stone_block_slab", { stone_slab_type: "smooth_stone", top_slot_bit: false })],
+  [m("warped_wall_sign")]: [m("wall_sign")],
+  [m("warped_standing_sign")]: [m("standing_sign")],
+  [m("darkoak_wall_sign")]: [m("wall_sign")],
+  [m("birch_wall_sign")]: [m("wall_sign")],
+  [m("crimson_wall_sign")]: [m("wall_sign")],
+  [m("polished_blackstone")]: [m("black_concrete")],
 };
 for (const c of COLORS) {
   FALLBACK[m(c + "_terracotta")] = [S("stained_hardened_clay", { color: c }), m("hardened_clay")];

@@ -48,7 +48,7 @@ if (mode === "--worker") {
 
 const out = process.argv[2];
 const { MAP_BB } = await import("../../Bangkok_BP/scripts/map.js");
-const { CELL } = await import("../../Bangkok_BP/scripts/gen.js");
+const { CELL } = await import("../../Bangkok_BP/scripts/gen2.js");
 let [cx1, cz1, cx2, cz2] = process.argv.slice(3, 7).map(Number);
 if (process.argv.length < 7) {
   [cx1, cz1, cx2, cz2] = [Math.floor(MAP_BB[0] / CELL), Math.floor(MAP_BB[1] / CELL), Math.floor(MAP_BB[2] / CELL), Math.floor(MAP_BB[3] / CELL)];

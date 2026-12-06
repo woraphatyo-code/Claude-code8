@@ -1,6 +1,6 @@
 // ทดสอบตัวสร้างนอกเกม: รัน genCell กับพื้นที่หนึ่ง แล้ววาดแผนที่มุมสูง (PPM)
 // ใช้: node tools/preview.mjs <x1> <z1> <x2> <z2> <out.ppm> [scale]
-import { genCell, CELL } from "../Bangkok_BP/scripts/gen.js";
+import { genCell, CELL } from "../Bangkok_BP/scripts/gen2.js";
 import { writeFileSync } from "fs";
 
 const [x1, z1, x2, z2] = process.argv.slice(2, 6).map(Number);

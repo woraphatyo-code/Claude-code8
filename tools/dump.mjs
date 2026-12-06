@@ -1,5 +1,5 @@
 // ส่งออก ops ของ cell ช่วงหนึ่งเป็น JSON (ใช้กับ iso.py)
-import { genCell, CELL } from "../Bangkok_BP/scripts/gen.js";
+import { genCell, CELL } from "../Bangkok_BP/scripts/gen2.js";
 import { writeFileSync } from "fs";
 const [cx1, cz1, cx2, cz2] = process.argv.slice(2, 6).map(Number);
 const all = [];

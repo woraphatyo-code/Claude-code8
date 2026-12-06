@@ -2,22 +2,41 @@
   "format_version": 2,
   "header": {
     "name": "กรุงเทพมหานคร 1:1 (Bangkok 1:1)",
-    "description": "สร้างกรุงเทพฯ สเกลจริงอัตโนมัติรอบตัวผู้เล่น: ถนน BTS แม่น้ำ วัด ตึก พร้อมตกแต่งภายใน",
+    "description": "กรุงเทพฯ 1:1 จากแผนที่จริง (OpenStreetMap): ตึกจริง ~172,000 หลัง ตกแต่งภายในทุกชั้น สวิตช์ไฟ ลิฟต์ ไฟจราจรเปลี่ยนสี ป้ายจริง — แผนที่ © OpenStreetMap contributors (ODbL)",
     "uuid": "31155bfa-ef16-42a2-bd1c-bab5e9f76486",
-    "version": [1, 2, 0],
-    "min_engine_version": [1, 21, 120]
+    "version": [
+      2,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      120
+    ]
   },
   "modules": [
     {
       "type": "script",
       "language": "javascript",
       "uuid": "bf1ce84d-73a8-4307-b515-027f6b6800ec",
-      "version": [1, 2, 0],
+      "version": [
+        2,
+        0,
+        0
+      ],
       "entry": "scripts/main.js"
     }
   ],
   "dependencies": [
-    { "module_name": "@minecraft/server", "version": "2.1.0" }
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.1.0"
+    }
   ],
-  "metadata": { "authors": ["Paul99oK"] }
+  "metadata": {
+    "authors": [
+      "Paul99oK"
+    ]
+  }
 }

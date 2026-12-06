@@ -1,5 +1,5 @@
 // สร้างข้อมูล chunk ของ Bedrock (LevelDB key/value) จากเซลล์ 64x64 ของ generator
-import { genCell, CELL } from "../../Bangkok_BP/scripts/gen.js";
+import { genCell, CELL } from "../../Bangkok_BP/scripts/gen2.js";
 import { resolve, VERSION } from "./blocks.mjs";
 import { root, T } from "./nbt.mjs";
 
