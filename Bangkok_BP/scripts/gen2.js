@@ -2,7 +2,7 @@
 // ลำดับ: เคลียร์ → พื้น/น้ำ/ถนน/ทางเท้า (ราสเตอร์ทีละพิกเซล) → ทางยกระดับ/รางลอยฟ้า → ตึก (มีภายใน) → ของริมทาง/ป้าย/ไฟจราจร → สถานที่สำคัญ
 import { Builder, hash, rng } from "./builder.js";
 import { BL, S, blockKey } from "./blocks.js";
-import { featuresIn, thaiOf, engOf, nameOf } from "./osm.js";
+import { featuresIn, tileFeatures, thaiOf, engOf, nameOf } from "./osm.js";
 import { K, ENUMS } from "./osm_format.js";
 import { raster, FACING, DX, DZ } from "./geom.js";
 import { cellContext } from "./map.js";
@@ -11,7 +11,7 @@ import { building } from "./bldg.js";
 import { foodStall } from "./street.js";
 
 export const CELL = 64;
-export const GEN_VERSION = 2; // เปลี่ยนเลขนี้เมื่อรูปแบบการสร้างเปลี่ยน → ส่วนที่สร้างด้วยเวอร์ชันเก่าจะถูกสร้างใหม่อัตโนมัติ
+export const GEN_VERSION = 3; // เปลี่ยนเลขนี้เมื่อรูปแบบการสร้างเปลี่ยน → ส่วนที่สร้างด้วยเวอร์ชันเก่าจะถูกสร้างใหม่อัตโนมัติ
 const M = 4; // ขอบเผื่อรอบ cell (ต้นไม้/โคมไฟที่ยื่นข้าม cell)
 const WN = CELL + 2 * M;
 const HW = ENUMS.highway, AR = ENUMS.area, RW = ENUMS.railway, ND = ENUMS.node, BA = ENUMS.barrier;
@@ -253,7 +253,10 @@ export function* genCell(cx, cz, yMin, yMax) {
   // รางรถไฟ
   const railG = new Uint8Array(N);
   const rails = fs.filter((f) => f.k === K.RAIL);
+  const isTunnel = (f) => !f.hs && (f.tunnel || (RW[f.t] === "subway" && f.layer < 0));
+  const tunRails = rails.filter(isTunnel);
   for (const f of rails) {
+    if (isTunnel(f)) continue; // รถไฟใต้ดิน: สร้างใต้ดินในขั้น 6b
     f.rings.forEach((r, ri) => {
       const hs = f.hs ? f.hs[ri] : null;
       for (let i = 0; i + 3 < r.length; i += 2) {
@@ -333,7 +336,7 @@ export function* genCell(cx, cz, yMin, yMax) {
     }
     if (wat && !bmask[i]) {
       C.add(lx, lz, -1 - wat, -2, BL.water);
-      if (wat >= 2 && h < 0.04) C.add(lx, lz, -1, -1, BL.lily);
+      C.add(lx, lz, -1, -1, wat >= 2 && h < 0.04 ? BL.lily : BL.air); // ไม่ให้มีดิน/หญ้าปิดผิวน้ำ
       continue;
     }
     // ติดน้ำ → เขื่อนหิน + ราวกันตก
@@ -438,6 +441,9 @@ export function* genCell(cx, cz, yMin, yMax) {
   }
   C.emit(B, x1, z1);
   yield;
+
+  // 6b) ใต้ดิน: อุโมงค์รถไฟฟ้าใต้ดิน (MRT) + สถานี + ทางลงจากทางเข้า — ขุดดินออกให้เดินได้
+  yield* underground(B, { x1, z1, x2, z2, yMin, fs, tunRails, water, bmask, inW, idx });
 
   // 7) ทางยกระดับ / รางลอยฟ้า
   const D = new Cols();
@@ -684,7 +690,7 @@ export function* genCell(cx, cz, yMin, yMax) {
       else if (t === "tree") { if (freeGround(x, z) && !roadKind[idx(x, z)]) cityTree(B, x, z, rng(hash(x, z, 61)), hash(x, z, 62) < 0.6 ? 0 : 3); }
       else if (t === "street_lamp") { if (freeGround(x, z)) streetLamp(B, x, z, 1, 0, 7); }
       else if (t === "bus_stop") busStopAt(B, f, roads, freeGround);
-      else if (t === "subway_entrance") subwayEntrance(B, f, freeGround);
+      else if (t === "subway_entrance") { /* สร้างในขั้น 6b (ใต้ดิน) */ }
     } else if (f.k === K.SIGN) {
       const x = f.rings[0][0], z = f.rings[0][1];
       if (x < x1 - 4 || x > x2 + 4 || z < z1 - 4 || z > z2 + 4) continue;
@@ -772,16 +778,130 @@ function busStopAt(B, f, roads, freeGround) {
   B.set(px, 4, pz, BL.lamp); B.set(px, 5, pz, BL.nightSensor);
 }
 // ทางขึ้นลงรถไฟฟ้าใต้ดิน (MRT): ซุ้มกระจก + บันไดลงชั้นใต้ดิน + ป้าย
-function subwayEntrance(B, f, freeGround) {
+
+// ==========================================================
+//   ใต้ดิน (ระดับเท้า uy, อากาศถึง ut) — โลกแบบราบลึกได้ 3 บล็อก: อุโมงค์สูง 2 บล็อก (พื้นเป็นชั้นหินแข็ง)
+// ==========================================================
+export function underLevels(yMin) {
+  const uy = Math.max(yMin, -6);
+  const ut = Math.min(uy + 3, -2);
+  return ut >= uy + 1 ? { uy, ut } : null;
+}
+const TUN_HW = 4.5; // ครึ่งความกว้างอุโมงค์ (ราง 2 ทาง)
+function nearestTunnel(rails, x, z, R) {
+  let best = null;
+  for (const f of rails) for (const r of f.rings) for (let i = 0; i + 3 < r.length; i += 2) {
+    const s = segInfo(x, z, r[i], r[i + 1], r[i + 2], r[i + 3]);
+    if (s.d < R && (!best || s.d < best.s.d)) best = { s, px: r[i] + s.ux * s.t, pz: r[i + 1] + s.uz * s.t, f };
+  }
+  return best;
+}
+// ทางเข้า MRT: ซุ้ม + บันไดลง + โถงใต้ดิน + ทางเดินไปอุโมงค์ (คำนวณจากข้อมูลทั้งเมือง → ทุก cell ได้ผลเท่ากัน)
+function entranceGeom(f, L) {
   const x = f.rings[0][0], z = f.rings[0][1];
-  if (!freeGround(x, z)) return;
-  B.fill(x - 2, 0, z - 2, x + 2, 3, z + 3, BL.glass);
-  B.fill(x - 1, 0, z - 2, x + 1, 2, z + 2, BL.air);
-  B.fill(x - 2, 4, z - 2, x + 2, 4, z + 3, BL.conc("blue"));
-  B.fill(x - 1, 0, z - 2, x + 1, 1, z - 2, BL.air); // ทางเข้า
-  // บันไดลง
-  for (let j = 0; j < 3; j++) B.fill(x - 1, -1 - j, z - 1 + j, x + 1, -1 - j, z - 1 + j, BL.stairs("smooth_quartz", 3));
-  B.fill(x - 1, -1, z + 2, x + 1, -1, z + 3, BL.air);
-  B.set(x, 3, z, BL.seaLantern);
-  wallSign(B, x, 3, z - 3, 0, ["MRT", thaiOf(f.name) || "สถานีรถไฟฟ้าใต้ดิน", "ทางเข้า ENTRANCE"], "birch_wall_sign", { color: "blue" });
+  const n = -L.uy; // จำนวนขั้นบันได
+  const hallZ = z - 1 + n; // แถวแรกของโถง
+  const tx = Math.floor(x / TILE_), tz = Math.floor(z / TILE_);
+  const tun = tileFeatures(tx, tz).filter((r) => r.k === K.RAIL && !r.hs && (r.tunnel || (RW[r.t] === "subway" && r.layer < 0)));
+  const nt = nearestTunnel(tun, x + 0.5, hallZ + 2.5, 70);
+  return { x, z, n, hallZ, to: nt ? [Math.round(nt.px - 0.5), Math.round(nt.pz - 0.5)] : null };
+}
+const TILE_ = 256;
+function* underground(B, c) {
+  const L = underLevels(c.yMin);
+  if (!L) return;
+  const { uy, ut } = L;
+  const { x1, z1, x2, z2, fs, tunRails, water, bmask, inW, idx } = c;
+  B.tag = "p";
+  const floorB = uy - 1 >= c.yMin ? S("polished_andesite", {}) : null;
+  const dig = (ax, az, bx, bz, fl = floorB) => {
+    B.fill(ax, uy, az, bx, ut, bz, BL.air);
+    if (fl) B.fill(ax, uy - 1, az, bx, uy - 1, bz, fl);
+  };
+  // สถานีใต้ดิน (จุดสถานีใกล้อุโมงค์)
+  const stations = [];
+  for (const f of fs) {
+    if (f.k !== K.NODE || ND[f.t] !== "station" || !tunRails.length) continue;
+    const nt = nearestTunnel(tunRails, f.rings[0][0] + 0.5, f.rings[0][1] + 0.5, 25);
+    if (nt) stations.push({ f, nt });
+  }
+  // อุโมงค์
+  if (tunRails.length) {
+    for (let z = z1; z <= z2; z++) for (let x = x1; x <= x2; x++) {
+      const nt = nearestTunnel(tunRails, x + 0.5, z + 0.5, 12);
+      let hw = TUN_HW, st = null;
+      for (const S0 of stations) {
+        const a = (x + 0.5) * S0.nt.s.ux + (z + 0.5) * S0.nt.s.uz, a0 = S0.nt.px * S0.nt.s.ux + S0.nt.pz * S0.nt.s.uz;
+        if (Math.abs(a - a0) < 32 && Math.hypot(x + 0.5 - S0.nt.px, z + 0.5 - S0.nt.pz) < 34) { hw = 9; st = S0; }
+      }
+      if (!nt || nt.s.d >= hw + 1) continue;
+      const d = nt.s.d;
+      const wi = inW(x, z) ? water[idx(x, z)] : 0;
+      // เวอร์ชันก่อนวางรางรถไฟใต้ดินไว้บนถนน: เอาออก
+      if (d < 1.7 && inW(x, z) && !bmask[idx(x, z)]) B.set(x, 0, z, BL.air);
+      if (d >= hw) { B.fill(x, uy, z, x, ut, z, BL.stoneBrick); continue; } // ผนังอุโมงค์
+      if (wi && ut >= -1 - wi) {
+        // ใต้แม่น้ำ/คลอง: เพดานกระจกกันน้ำไหลลง
+        B.fill(x, -1 - wi, z, x, -1 - wi, z, BL.glass);
+        if (-2 - wi >= uy) dig(x, z, x, z);
+        continue;
+      }
+      dig(x, z, x, z, st && d > 3 ? BL.sQuartz : floorB);
+      const off = nt.s.off;
+      // ราง 2 ทาง
+      if (Math.abs(Math.abs(off) - 1.8) < 0.5) B.set(x, uy, z, S("rail", { rail_direction: Math.abs(nt.s.ux) >= Math.abs(nt.s.uz) ? 1 : 0 }));
+      // ชานชาลา: เส้นเหลืองกันตก + ประตูกั้นชานชาลา
+      if (st && d >= 3.3 && d < 4.3) {
+        B.set(x, uy, z, BL.carpet("yellow"));
+        if (ut > uy && ((Math.floor(nt.s.along) % 4) + 4) % 4 !== 0) B.set(x, ut, z, BL.glass);
+      }
+      if (Math.abs(off) < 0.5 && ((Math.floor(nt.s.along) % 8) + 8) % 8 === 0) B.set(x, ut, z, BL.light(st ? 15 : 11));
+      if (st && d > 4.3 && d < 5.3 && ((Math.floor(nt.s.along) % 6) + 6) % 6 === 0) B.set(x, ut, z, BL.light(15));
+      // ป้ายชื่อสถานีบนผนัง
+      if (st && d >= 8 && d < 9 && ((Math.floor(nt.s.along) % 10) + 10) % 10 === 0) {
+        const nx = -(x + 0.5 - nt.px) / d, nz = -(z + 0.5 - nt.pz) / d;
+        const dir = Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 1 : 3) : nz > 0 ? 2 : 0;
+        wallSign(B, x, Math.min(ut, uy + 1), z, dir, ["สถานี " + (thaiOf(st.f.name) || "MRT"), engOf(st.f.name), "MRT"], "birch_wall_sign", { color: "blue" });
+      }
+    }
+    yield;
+  }
+  // ทางเข้า MRT (รวมที่อยู่ไกลถึง 70 ม. เพราะทางเดินใต้ดินอาจผ่าน cell นี้)
+  const ents = featuresIn(x1 - 72, z1 - 72, x2 + 72, z2 + 72).filter((f) => f.k === K.NODE && ND[f.t] === "subway_entrance");
+  for (const f of ents) {
+    const g = entranceGeom(f, L);
+    const { x, z, n, hallZ } = g;
+    if (x + 80 < x1 || x - 80 > x2 || z + 80 < z1 || z - 80 > z2) continue;
+    // ซุ้มทางเข้าบนดิน (ยาวพอคลุมบันได)
+    const zEnd = Math.max(z + 3, z - 1 + n);
+    B.fill(x - 2, 0, z - 2, x + 2, 3, zEnd, BL.glass);
+    B.fill(x - 1, 0, z - 2, x + 1, 3, zEnd - 1, BL.air);
+    B.fill(x - 2, 4, z - 2, x + 2, 4, zEnd, BL.conc("blue"));
+    B.set(x, 3, z, BL.seaLantern);
+    // บันไดลง (ขั้นละแถว) + โล่งด้านบน 2 บล็อกขึ้นไป
+    for (let j = 0; j < n; j++) {
+      const y = -1 - j, zz = z - 1 + j;
+      B.fill(x - 1, y + 1, zz, x + 1, Math.max(y + 3, 0), zz, BL.air);
+      B.fill(x - 1, y, zz, x + 1, y, zz, BL.stairs("smooth_quartz", 3));
+    }
+    // โถงจำหน่ายตั๋ว
+    dig(x - 2, hallZ, x + 2, hallZ + 4, BL.sQuartz);
+    B.set(x - 2, uy, hallZ + 2, BL.conc("blue"));
+    B.set(x + 2, uy, hallZ + 2, BL.conc("blue"));
+    B.set(x, ut, hallZ + 2, BL.light(15));
+    wallSign(B, x, Math.min(ut, uy + 1), hallZ + 5, 0, ["MRT " + (thaiOf(f.name) || ""), "ไปชานชาลา →", "TO PLATFORM"], "birch_wall_sign", { color: "blue" });
+    B.set(x, Math.min(ut, uy + 1), hallZ + 6, BL.stoneBrick);
+    // ทางเดินใต้ดินไปอุโมงค์ (ตัว L: แนว z ก่อน แล้วแนว x)
+    if (g.to) {
+      const [tx, tz] = g.to;
+      const zs = hallZ + 2;
+      const za = Math.min(zs, tz), zb = Math.max(zs, tz);
+      dig(x - 1, za, x + 1, zb);
+      dig(Math.min(x, tx) - 1, tz - 1, Math.max(x, tx) + 1, tz + 1);
+      for (let k = za; k <= zb; k += 6) B.set(x, ut, k, BL.light(12));
+      for (let k = Math.min(x, tx); k <= Math.max(x, tx); k += 6) B.set(k, ut, tz, BL.light(12));
+    }
+    wallSign(B, x, 3, z - 3, 0, ["MRT", thaiOf(f.name) || "สถานีรถไฟฟ้าใต้ดิน", "ทางเข้า ENTRANCE"], "birch_wall_sign", { color: "blue" });
+  }
+  B.tag = undefined;
 }

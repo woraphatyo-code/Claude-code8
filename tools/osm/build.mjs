@@ -146,8 +146,8 @@ for (const e of els) {
     continue;
   }
   if (t.railway && e.type === "way" && RAIL_OK.has(t.railway)) {
-    const tn = isTunnel(t);
-    if (tn && !isBridge(t)) continue; // ใต้ดิน (MRT) ไม่ต้องสร้างราง
+    const tn = isTunnel(t) && !isBridge(t);
+    if (tn && !["subway", "light_rail", "rail"].includes(t.railway)) continue; // อุโมงค์ที่ยังก่อสร้าง: ข้าม
     const pts = [], ids = [];
     e.geometry.forEach((g, i) => {
       if (!g) return;
@@ -157,7 +157,7 @@ for (const e of els) {
       pts.push(p); ids.push(e.nodes ? e.nodes[i] : -1);
     });
     if (pts.length < 2) continue;
-    const f = { k: K.RAIL, t: en("railway", t.railway), bridge: isBridge(t) ? 1 : 0, tunnel: 0, layer: Math.max(-3, Math.min(6, Math.round(num(t.layer)))), name: nm(fullName(t)), pts, ids };
+    const f = { k: K.RAIL, t: en("railway", t.railway), bridge: isBridge(t) ? 1 : 0, tunnel: tn ? 1 : 0, layer: tn ? Math.min(-1, Math.round(num(t.layer)) || -1) : Math.max(-3, Math.min(6, Math.round(num(t.layer)))), name: nm(fullName(t)), pts, ids };
     feats.push(f); rails.push(f);
     continue;
   }
@@ -538,7 +538,7 @@ log("elevated roads", elevate(roads.filter((f) => !f.tunnel), (f) => {
   const ex = EXPRESS.has(f.hw);
   return L === 1 ? (ex ? 12 : 7) : L === 2 ? (ex ? 18 : 13) : (ex ? 18 : 13) + 6 * (L - 2);
 }, 0.065));
-log("elevated rails", elevate(rails, (f) => {
+log("elevated rails", elevate(rails.filter((f) => !f.tunnel), (f) => {
   const L = Math.max(1, f.layer);
   const tt = ENUMS.railway[f.t];
   if (tt === "rail") return L >= 4 ? 22 : 16;

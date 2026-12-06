@@ -9,6 +9,7 @@ export class Builder {
     this.yMin = yMin;
     this.yMax = yMax;
     this.ops = [];
+    this.tag = undefined; // "p" = ใช้ตอนซ่อมส่วนที่สร้างด้วยเวอร์ชันก่อน (patch)
   }
   fill(x1, y1, z1, x2, y2, z2, b) {
     if (b == null) return;
@@ -21,14 +22,14 @@ export class Builder {
     if (ax > bx || ay > by || az > bz) return;
     const vol = (bx - ax + 1) * (by - ay + 1) * (bz - az + 1);
     if (vol <= MAX_VOL) {
-      this.ops.push([ax, ay, az, bx, by, bz, b]);
+      this.ops.push([ax, ay, az, bx, by, bz, b, this.tag]);
       return;
     }
     // แบ่งตามแกน y ก่อน
     const layer = (bx - ax + 1) * (bz - az + 1);
     if (layer <= MAX_VOL) {
       const step = Math.max(1, Math.floor(MAX_VOL / layer));
-      for (let y = ay; y <= by; y += step) this.ops.push([ax, y, az, bx, Math.min(by, y + step - 1), bz, b]);
+      for (let y = ay; y <= by; y += step) this.ops.push([ax, y, az, bx, Math.min(by, y + step - 1), bz, b, this.tag]);
       return;
     }
     const mid = (ax + bx) >> 1;

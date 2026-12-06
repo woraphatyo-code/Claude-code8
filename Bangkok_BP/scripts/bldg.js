@@ -14,7 +14,7 @@ const FH = 4;
 export const LIFT_BLOCK = "minecraft:lodestone"; // พื้นลิฟต์ (สคริปต์ตรวจบล็อกนี้ใต้เท้าผู้เล่น)
 
 // ---------- ประเภทตึก ----------
-function category(f) {
+export function category(f) {
   const bt = ENUMS.building[f.t];
   const sub = nameOf(f.sub);
   const poi = f.pois.map((p) => nameOf(p.sub)).join(" ");
@@ -220,7 +220,7 @@ function drawCore(B, c, base, F, fh, wallB, roofFlat, flags) {
   for (let k = 0; k < F; k++) {
     const y = base + k * fh;
     F2(1, y, 1, 6, y + fh - 2, 2, BL.air);
-    if (enclosed) F2(7, y, 2, 7, y + 1, 2, BL.air); // ประตูหนีไฟ
+    if (enclosed) { F2(7, y, 2, 7, y + 1, 2, BL.air); F2(0, y, 2, 0, y + 1, 2, BL.air); } // ประตูหนีไฟ 2 ด้าน
     if (k < floors) {
       F2(2, y, 1, 5, y + fh - 1, 1, BL.air);
       for (let j = 0; j < fh; j++) S2(2 + Math.min(3, j), y + j, 1, BL.stairs("stone_brick", up));
@@ -313,7 +313,12 @@ export function* building(B, f, ctx) {
     return v;
   };
   const isWall = (x, z) => inB(x, z) && (!inB(x + 1, z) || !inB(x - 1, z) || !inB(x, z + 1) || !inB(x, z - 1));
-  const cores = f.cores || [];
+  let cores = f.cores || [];
+  // ตึกหลายชั้นที่หาที่วางบันไดไม่ได้: ใส่บันไดลิงไว้ที่จุดในตึก (เลือกจากรูปตึกทั้งหลัง ทุก cell ได้จุดเดียวกัน)
+  if (!cores.length && F >= 2 && !["construction", "roof", "temple", "church", "warehouse"].includes(cat)) {
+    const lad = ladderSpot(f, inB, isWall);
+    if (lad) cores = [lad];
+  }
   const crs = cores.map(coreRect);
   const inCore = (x, z, pad = 0) => crs.some((r) => x >= r[0] - pad && x <= r[2] + pad && z >= r[1] - pad && z <= r[3] + pad);
   const plan = F >= 1 && fh === FH ? makePlan(f, cat, bb, cores) : null;
@@ -339,7 +344,7 @@ export function* building(B, f, ctx) {
       if (corner || ((along % P) + P) % P === 0) pil[k] = 1; else winM[k] = 1;
     } else {
       inner[k] = 1;
-      if (plan && !inCore(x, z)) {
+      if (plan && !inCore(x, z, 1)) { // เว้นทางเดินรอบบันได/ลิฟต์ 1 ช่อง ให้เข้าถึงได้เสมอ
         const c = plan.cls(x, z);
         if (c === 1) part[k] = 1;
         else if (c === 2) part[k] = 2;
@@ -447,7 +452,7 @@ export function* building(B, f, ctx) {
           let lit = false;
           if (!openGround) {
             for (const [wxp, wzp, lxp, lzp, dir] of [[rx1 - 1, rz1 + 1, rx1, rz1 + 1, 1], [rx2 + 1, rz1 + 1, rx2, rz1 + 1, 3], [rx1 + 1, rz1 - 1, rx1 + 1, rz1, 2], [rx1 + 1, rz2 + 1, rx1 + 1, rz2, 0]]) {
-              if (!inB(wxp, wzp) || inCore(wxp, wzp) || !freeAt(lxp, lzp)) continue;
+              if (!inB(wxp, wzp) || inCore(wxp, wzp, 1) || !freeAt(lxp, lzp)) continue;
               const solid = isWall(wxp, wzp) ? isPillar(wxp, wzp) : plan.cls(wxp, wzp) === 1 && plan.wall !== BL.pane && plan.wall !== BL.glass;
               if (!solid) continue;
               B.set(wxp, y + 2, wzp, BL.lamp);
@@ -504,7 +509,19 @@ export function* building(B, f, ctx) {
   frontage(B, f, cat, st, base, F, fh, inB, isWall, front, cw, ch, cx0, cz0, wallM);
   // 6) บันได/ลิฟต์
   const flatRoof = !roofHip(cat, F, f);
+  // ทางเดินรอบแกนบันได (ซ่อมตึกจากเวอร์ชันก่อนที่ผนังห้องปิดทางเข้าบันได)
+  B.tag = "p";
+  if (cat !== "construction" && cat !== "parking") {
+    const ring = new Uint8Array(n);
+    let anyR = false;
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+      const x = cx0 + i, z = cz0 + j;
+      if (inner[j * cw + i] && inCore(x, z, 1) && !inCore(x, z)) { ring[j * cw + i] = 1; anyR = true; }
+    }
+    if (anyR) for (const [a, b, c, d] of R(ring)) for (let fl = 0; fl < F; fl++) B.fill(a, base + fl * fh, b, c, base + fl * fh + fh - 2, d, BL.air);
+  }
   for (const c of cores) drawCore(B, c, base, F, fh, cat === "office" || cat === "condo" || cat === "hotel" || cat === "hospital" ? BL.concrete : st.wall, flatRoof, f.flags);
+  B.tag = undefined;
   yield;
   // 7) หลังคา
   roof(B, f, cat, st, base, top, F, inB, isWall, inCore, cw, ch, cx0, cz0, foot, wallM);
@@ -519,6 +536,18 @@ export function* building(B, f, ctx) {
   }
 }
 
+function ladderSpot(f, inB, isWall) {
+  const [x1, z1, x2, z2] = f.bb;
+  const cx = (x1 + x2) >> 1, cz = (z1 + z2) >> 1;
+  for (let r = 0; r <= 14; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = cx + dx, z = cz + dz;
+    let ok = true;
+    for (let a = -1; a <= 2 && ok; a++) for (let b = -1; b <= 1 && ok; b++) if (!inB(x + a, z + b) || isWall(x + a, z + b)) ok = false;
+    if (ok) return { x, z, o: 0, type: CORE.LADDER };
+  }
+  return null;
+}
 function pip(rings, x, z) {
   let c = false;
   for (const r of rings) {
