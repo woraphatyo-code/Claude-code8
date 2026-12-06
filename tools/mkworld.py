@@ -90,7 +90,7 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
                 reg = json.load(open(os.path.join(PRE, "region.json")))
                 z.writestr("behavior_packs/Bangkok_BP/" + rel,
                            "// สร้างโดย tools/mkworld.py: ส่วนเหล่านี้สร้างไว้แล้วในไฟล์โลก\n"
-                           "export const PREBUILT = " + json.dumps({"origin": ORIGIN, **reg}) + ";\n")
+                           "export const PREBUILT = " + json.dumps({"origin": ORIGIN, "ver": reg.get("ver", 3), **reg}) + ";\n")
                 continue
             z.write(p, "behavior_packs/Bangkok_BP/" + rel)
     if PRE:

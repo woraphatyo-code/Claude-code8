@@ -9,12 +9,14 @@ export const ORIGIN = { x: 0, y: -60, z: 0 }; // อนุสาวรีย์�
 // palette กลาง: id → NBT ของบล็อก
 const ids = new Map();
 const nbtOf = [];
+const nameOf = [];
 function idOf(b) {
   const r = resolve(b);
   let id = ids.get(r.key);
   if (id === undefined) {
     id = nbtOf.length;
     ids.set(r.key, id);
+    nameOf.push(r.name);
     nbtOf.push(root({ name: { t: T.STRING, v: r.name }, states: { t: T.COMPOUND, v: r.states }, version: { t: T.INT, v: VERSION } }));
   }
   return id;
@@ -23,6 +25,7 @@ export const AIR = idOf("minecraft:air");
 const BEDROCK = idOf("minecraft:bedrock"), DIRT = idOf("minecraft:dirt"), GRASS = idOf("minecraft:grass_block");
 
 const grid = new Uint16Array(CELL * CELL * H);
+let cellSigns = [];
 const at = (x, z, y) => (x * CELL + z) * H + (y - MINY);
 
 // สร้างบล็อกทั้งหมดของเซลล์ลง grid
@@ -36,6 +39,7 @@ export function rasterCell(cx, cz) {
   let r;
   while (!(r = g.next()).done);
   const x0 = cx * CELL, z0 = cz * CELL;
+  cellSigns = r.value.signs || [];
   for (const [ax, ay, az, bx, by, bz, blk] of r.value.ops) {
     const id = idOf(blk);
     const xa = Math.max(Math.min(ax, bx) - x0, 0), xb = Math.min(Math.max(ax, bx) - x0, CELL - 1);
@@ -47,6 +51,21 @@ export function rasterCell(cx, cz) {
       grid.fill(id, base + ya - MINY, base + yb - MINY + 1);
     }
   }
+}
+
+// ข้อความป้าย (block entity) — ให้ป้ายในโลกสร้างเสร็จมีข้อความจริงเหมือนตอนสร้างด้วยสคริปต์
+const ARGB = { black: 0xff000000, white: 0xfff0f0f0, blue: 0xff3c44aa, green: 0xff5e7c16, yellow: 0xfffed83d, red: 0xffb02e26 };
+const side = (text, color) => ({ t: T.COMPOUND, v: {
+  Text: { t: T.STRING, v: text || "" }, TextOwner: { t: T.STRING, v: "" },
+  SignTextColor: { t: T.INT, v: (ARGB[color] ?? ARGB.black) | 0 }, IgnoreLighting: { t: T.BYTE, v: 0 },
+  HideGlowOutline: { t: T.BYTE, v: 0 }, PersistFormatting: { t: T.BYTE, v: 1 } } });
+function signNbt(s, name) {
+  return root({
+    id: { t: T.STRING, v: /hanging/.test(name) ? "HangingSign" : "Sign" },
+    x: { t: T.INT, v: s.x + ORIGIN.x }, y: { t: T.INT, v: s.y + ORIGIN.y }, z: { t: T.INT, v: s.z + ORIGIN.z },
+    isMovable: { t: T.BYTE, v: 1 }, IsWaxed: { t: T.BYTE, v: 1 },
+    FrontText: side(s.text, s.color), BackText: side(s.back, s.color),
+  });
 }
 
 const BITS = [1, 2, 3, 4, 5, 6, 8, 16];
@@ -99,6 +118,16 @@ export function cellEntries(cx, cz) {
       ps.writeInt32LE(pal.length);
       out.push([key(chx, chz, 0x2f, sy), Buffer.concat([head, w, ps, ...pal.map((p) => nbtOf[p])])]);
     }
+    // ป้ายใน chunk นี้
+    const be = [];
+    for (const sg of cellSigns) {
+      const lx = sg.x - cx * CELL, lz = sg.z - cz * CELL, wy = sg.y + ORIGIN.y;
+      if (lx >> 4 !== qx || lz >> 4 !== qz || wy < MINY || wy >= MAXY) continue;
+      const name = nameOf[grid[at(lx, lz, wy)]];
+      if (!/sign/.test(name)) continue;
+      be.push(signNbt(sg, name));
+    }
+    if (be.length) out.push([key(chx, chz, 0x31), Buffer.concat(be)]);
     // Data3D: heightmap (ให้เกมคำนวณเอง) + biome (plains) ส่วนแรก แล้วที่เหลือ "เหมือนก่อนหน้า"
     const d3 = Buffer.alloc(512 + 1 + 128 * 4 + 4 + 4 + 23, 0);
     let o = 512;
